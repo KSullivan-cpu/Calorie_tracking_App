@@ -68,4 +68,18 @@ class FoodEntryDao extends DatabaseAccessor<AppDatabase> with _$FoodEntryDaoMixi
               e.entryTimestamp.isSmallerThanValue(dayEnd)))
         .watch();
   }
+
+  /// Live active entries with entry_timestamp in [from, to), oldest first
+  /// (Slice 4: History, Trends, rolling averages). Unverified rows included —
+  /// the stats layer counts them as zero but they still make a day count.
+  Stream<List<FoodEntry>> watchEntriesInRange(
+          String userId, DateTime from, DateTime to) =>
+      (select(foodEntries)
+            ..where((e) =>
+                e.userId.equals(userId) &
+                e.deletedAt.isNull() &
+                e.entryTimestamp.isBiggerOrEqualValue(from) &
+                e.entryTimestamp.isSmallerThanValue(to))
+            ..orderBy([(e) => OrderingTerm.asc(e.entryTimestamp)]))
+          .watch();
 }

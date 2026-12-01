@@ -8,6 +8,7 @@ import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
 import 'package:calorie_tracking_app/features/dashboard/supplement_tile.dart';
 import 'package:calorie_tracking_app/features/dashboard/unverified_note.dart';
+import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 import 'package:calorie_tracking_app/features/weight/weight_tile.dart';
 import 'package:calorie_tracking_app/features/weight/weight_chart_screen.dart';
 
@@ -27,6 +28,25 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     // Slice 4 Stage 1: the app bar + log buttons moved to HomeShell; this
     // widget is now the Today tab body only.
+    // Slice 4 Stage 3c (R4): the 7 days before today feed the calorie /
+    // water "7-day avg" lines. Fasting days plug in at Stage 6.
+    final today = _todayStart;
+    final weekAgo = addDays(today, -kAvgWindowDays);
+    return StreamBuilder<List<FoodEntry>>(
+      stream: db.foodEntryDao.watchEntriesInRange(userId, weekAgo, today),
+      builder: (context, pastFoodSnap) =>
+    StreamBuilder<List<WaterEntry>>(
+      stream: db.waterEntryDao.watchEntriesInRange(userId, weekAgo, today),
+      builder: (context, pastWaterSnap) {
+      final past = groupByDay(pastFoodSnap.data ?? const [],
+          pastWaterSnap.data ?? const []);
+      final yesterday = addDays(today, -1);
+      String avgCaption(double? v, String unit) =>
+          '7-day avg ${v == null ? '—' : '${v.round()} $unit'}';
+      final calAvg = avgCaption(
+          rollingAvg(calorieAvgValues(past, today), yesterday), 'kcal');
+      final waterAvg =
+          avgCaption(rollingAvg(waterAvgValues(past, today), yesterday), 'oz');
     // Slice 4 Stage 2e: weight readings for the Weight tile (FSD §3.3).
     return StreamBuilder<List<WeightEntry>>(
       stream: db.weightEntryDao.watchAll(userId),
@@ -112,12 +132,13 @@ class DashboardScreen extends StatelessWidget {
                   if (stayUnder.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _header('Stay under'),
-                    ...stayUnder.map(MetricBar.new),
+                    ...stayUnder.map((r) => MetricBar(r,
+                        caption: r.label == 'Calories' ? calAvg : null)),
                   ],
                   if (waterRow != null) ...[
                     const SizedBox(height: 16),
                     _header('Hydration'),
-                    MetricBar(waterRow),
+                    MetricBar(waterRow, caption: waterAvg),
                   ],
                   if (supps.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -135,6 +156,9 @@ class DashboardScreen extends StatelessWidget {
         },
       );
       },
+    );
+      },
+    ),
     );
   }
 

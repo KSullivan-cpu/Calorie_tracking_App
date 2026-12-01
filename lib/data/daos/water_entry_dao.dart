@@ -64,4 +64,17 @@ class WaterEntryDao extends DatabaseAccessor<AppDatabase>
           waterEntries.entryTimestamp.isSmallerThanValue(dayEnd));
     return q.map((r) => r.read(total) ?? 0.0).watchSingle();
   }
+
+  /// Live active entries with entry_timestamp in [from, to), oldest first
+  /// (Slice 4: History, Trends, rolling averages).
+  Stream<List<WaterEntry>> watchEntriesInRange(
+          String userId, DateTime from, DateTime to) =>
+      (select(waterEntries)
+            ..where((w) =>
+                w.userId.equals(userId) &
+                w.deletedAt.isNull() &
+                w.entryTimestamp.isBiggerOrEqualValue(from) &
+                w.entryTimestamp.isSmallerThanValue(to))
+            ..orderBy([(w) => OrderingTerm.asc(w.entryTimestamp)]))
+          .watch();
 }

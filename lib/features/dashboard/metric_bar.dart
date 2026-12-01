@@ -7,7 +7,12 @@ import 'day_totals.dart';
 /// precise number sits inline. Shared by the dashboard and the entry impact panel.
 class MetricBar extends StatelessWidget {
   final MetricRow row;
-  const MetricBar(this.row, {super.key});
+
+  /// Optional small line under the bar (Slice 4 R4: "7-day avg …" on the
+  /// Today calorie / water tiles). The entry impact panel passes none.
+  final String? caption;
+
+  const MetricBar(this.row, {super.key, this.caption});
 
   static String _fmt(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
@@ -32,7 +37,7 @@ class MetricBar extends StatelessWidget {
 
     final unit = row.unit == '% of cals' ? '%' : row.unit;
 
-    return Padding(
+    final bar = Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
@@ -65,6 +70,21 @@ class MetricBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (caption == null) return bar;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        bar,
+        Padding(
+          padding: const EdgeInsets.only(left: 80, bottom: 4),
+          child: Text(
+            caption!,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ),
+      ],
     );
   }
 }
