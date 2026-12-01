@@ -8,6 +8,8 @@ import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
 import 'package:calorie_tracking_app/features/dashboard/supplement_tile.dart';
 import 'package:calorie_tracking_app/features/dashboard/unverified_note.dart';
+import 'package:calorie_tracking_app/features/weight/weight_tile.dart';
+import 'package:calorie_tracking_app/features/weight/weight_chart_screen.dart';
 
 /// Stage 2d dashboard = the "today" view (MARD §1.4). Committed 8-metric totals
 /// vs targets, rendered with the shared dual-semantic bars, grouped build-up vs
@@ -25,6 +27,11 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     // Slice 4 Stage 1: the app bar + log buttons moved to HomeShell; this
     // widget is now the Today tab body only.
+    // Slice 4 Stage 2e: weight readings for the Weight tile (FSD §3.3).
+    return StreamBuilder<List<WeightEntry>>(
+      stream: db.weightEntryDao.watchAll(userId),
+      builder: (context, weightSnap) {
+      final weights = weightSnap.data ?? const <WeightEntry>[];
     return StreamBuilder<PerUserTarget?>(
         stream: db.perUserTargetsDao.watchTargets(userId),
         builder: (context, targetSnap) {
@@ -55,7 +62,13 @@ class DashboardScreen extends StatelessWidget {
                       unit: 'oz',
                       kind: MetricKind.buildUp,
                     );
-              if (rows.isEmpty && waterRow == null && supps.isEmpty) {
+              // G3: Weight tile when a target is set OR any reading exists.
+              final weightTarget = targets?.weightTarget;
+              final showWeight = weightTarget != null || weights.isNotEmpty;
+              if (rows.isEmpty &&
+                  waterRow == null &&
+                  supps.isEmpty &&
+                  !showWeight) {
                 return const Center(
                   child: Padding(
                     padding: EdgeInsets.all(32),
@@ -82,6 +95,16 @@ class DashboardScreen extends StatelessWidget {
                     UnverifiedNote(count: nUnverified),
                     const SizedBox(height: 12),
                   ],
+                  if (showWeight)
+                    WeightTile(
+                      readings: weights,
+                      target: weightTarget,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => WeightChartScreen(userId: userId),
+                        ),
+                      ),
+                    ),
                   if (buildUp.isNotEmpty) ...[
                     _header('Build up to'),
                     ...buildUp.map(MetricBar.new),
@@ -111,6 +134,8 @@ class DashboardScreen extends StatelessWidget {
           );
         },
       );
+      },
+    );
   }
 
   Widget _header(String t) => Padding(

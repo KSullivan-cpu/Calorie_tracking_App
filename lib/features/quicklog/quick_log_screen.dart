@@ -3,13 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
+import 'package:calorie_tracking_app/data/daos/weight_entry_dao.dart';
 import 'package:calorie_tracking_app/data/enums.dart';
 import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
 import 'package:calorie_tracking_app/features/supplements/supplement_status.dart';
+import 'package:calorie_tracking_app/features/weight/weight_format.dart';
 
 /// Named tunable constants (Slice 3 FSD §3.1, §10).
 /// Any single water amount above this asks for confirmation first (D4).
 const double kLargeWaterOz = 100;
+
+/// A weight more than this far from the latest reading before today asks
+/// for confirmation first (Slice 4 FSD §3.2, G6).
+const double kWeightJumpLbs = 5;
 
 /// How long the confirmation (and its Undo) stays visible.
 const Duration kUndoDuration = Duration(seconds: 6);
@@ -37,6 +43,13 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
   final Set<String> _ticked = {};
   bool _logging = false;
 
+  // Weight (Slice 4 FSD §3.2, W1–W3).
+  final _weight = TextEditingController();
+  bool _weighing = false;
+  String? _weightError;
+  late final Stream<List<WeightEntry>> _weights =
+      db.weightEntryDao.watchAll(widget.userId);
+
   // Supplement stream cached per day so tick rebuilds don't resubscribe.
   DateTime? _suppDay;
   Stream<List<SupplementCount>>? _suppStream;
@@ -59,6 +72,7 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
   @override
   void dispose() {
     _amount.dispose();
+    _weight.dispose();
     super.dispose();
   }
 
@@ -121,6 +135,55 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
     _confirm(msg, () => db.supplementEntryDao.undo(ids));
   }
 
+  Future<void> _logWeight() async {
+    final lbs = double.tryParse(_weight.text.trim());
+    if (lbs == null || lbs <= 0) {
+      setState(() => _weightError = 'Enter a weight in lbs');
+      return;
+    }
+    setState(() => _weightError = null);
+
+    // G6: compare with the latest reading BEFORE today (not today's, which
+    // a re-log replaces). No earlier reading -> no check.
+    final prior =
+        await db.weightEntryDao.latestBefore(widget.userId, _todayStart);
+    if (!mounted) return;
+    if (prior != null && (lbs - prior.weight).abs() > kWeightJumpLbs) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Check weight'),
+          content: Text('Log ${fmtLbs(lbs)} lbs? '
+              'Your last reading was ${fmtLbs(prior.weight)}.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Log'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+
+    setState(() => _weighing = true);
+    final WeightLogResult r = await db.weightEntryDao.log(widget.userId, lbs);
+    if (!mounted) return;
+    setState(() => _weighing = false);
+    _weight.clear();
+    FocusScope.of(context).unfocus();
+    _confirm(
+      r.replaced
+          ? "Updated today's weight to ${fmtLbs(lbs)} lbs"
+          : 'Logged ${fmtLbs(lbs)} lbs',
+      () => db.weightEntryDao.undo(r),
+    );
+  }
+
   /// Shared confirmation + Undo (S4). Only the most recent action is
   /// undoable (G2): a new message replaces the previous one.
   void _confirm(String message, Future<void> Function() onUndo) {
@@ -145,6 +208,7 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
           children: [
             _waterSection(context),
             _supplementsSection(context),
+            _weightSection(context),
           ],
         ),
       ),
@@ -306,6 +370,73 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
                 ),
               ),
             ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// Weight (Slice 4 FSD §3.2): header = today's reading, else the latest
+  /// reading + its date; typed lbs + Log. Today only — no date picker.
+  Widget _weightSection(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return StreamBuilder<List<WeightEntry>>(
+      stream: _weights,
+      builder: (context, snap) {
+        final readings = snap.data ?? const <WeightEntry>[];
+        final latest = readings.isEmpty ? null : readings.last;
+        final String header;
+        if (latest == null) {
+          header = 'No readings yet';
+        } else if (isSameLocalDay(latest.entryTimestamp, DateTime.now())) {
+          header = '${fmtLbs(latest.weight)} lbs today';
+        } else {
+          header = 'Last: ${fmtLbs(latest.weight)} lbs · '
+              '${fmtReadingDate(latest.entryTimestamp)}';
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 24),
+            const Divider(height: 1),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Text('Weight',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                const Spacer(),
+                Text(header,
+                    style: latest == null ? TextStyle(color: muted) : null),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _weight,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _weighing ? null : _logWeight(),
+                    decoration: InputDecoration(
+                      labelText: 'Weight',
+                      suffixText: 'lbs',
+                      errorText: _weightError,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton(
+                  onPressed: _weighing ? null : _logWeight,
+                  child: const Text('Log'),
+                ),
+              ],
+            ),
           ],
         );
       },

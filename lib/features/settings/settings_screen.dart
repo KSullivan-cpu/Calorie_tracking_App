@@ -48,6 +48,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _carbsPct = TextEditingController();
   final _fatsPct = TextEditingController();
   final _water = TextEditingController(); // oz/day (Slice 3, MARD v1.0.3)
+  final _weight = TextEditingController(); // lbs (Slice 4 FSD §3.4, W4)
 
   int? _loadedCalorie; // to detect a calorie-target change on save
   bool _ready = false;
@@ -74,6 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       if (t.addedSugarLimit != null) _addedSugar.text = _fmt(t.addedSugarLimit!);
       if (t.waterTarget != null) _water.text = _fmt(t.waterTarget!);
+      if (t.weightTarget != null) _weight.text = _fmt(t.weightTarget!);
       // Back-compute carbs/fats % from the frozen grams + calorie target.
       final cal = t.calorieTarget;
       if (t.carbsLimitG != null && cal != null && cal > 0) {
@@ -109,6 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _carbsPct,
       _fatsPct,
       _water,
+      _weight,
     ]) {
       c.dispose();
     }
@@ -138,6 +141,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (water != null && water <= 0) {
       setState(() => _error = 'Water target must be more than 0 oz. '
           'Clear the field to stop tracking water.');
+      return;
+    }
+
+    // Slice 4 FSD §3.4 (W4): weight target > 0 lbs when set; blank clears.
+    final weightText = _weight.text.trim();
+    final weight = _pDbl(_weight);
+    if (weightText.isNotEmpty && (weight == null || weight <= 0)) {
+      setState(() => _error = 'Weight target must be a number more than 0 lbs. '
+          'Clear the field to stop tracking a weight target.');
       return;
     }
 
@@ -175,8 +187,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       fatsLimitG = calorie * (fatsPct / 100) / _kcalPerGramFats;
     }
 
-    // Explicit values (incl. null) for every food column + water so clearing
-    // a field un-tracks it. weight left absent -> untouched (Slice 4).
+    // Explicit values (incl. null) for every target so clearing a field
+    // un-tracks it (incl. weight, Slice 4 W4).
     final companion = PerUserTargetsCompanion(
       userId: Value(widget.userId),
       calorieTarget: Value(calorie),
@@ -188,6 +200,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       carbsLimitG: Value(carbsLimitG),
       fatsLimitG: Value(fatsLimitG),
       waterTarget: Value(water),
+      weightTarget: Value(weight),
     );
 
     setState(() {
@@ -273,6 +286,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _group(SettingsScreen.sectionWater, [
             _field(_water, 'Water target', 'oz/day'),
+          ]),
+          _group('Weight', [
+            _field(_weight, 'Weight target', 'lbs'),
           ]),
           if (_error != null) ...[
             const SizedBox(height: 12),

@@ -6938,6 +6938,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this as AppDatabase,
   );
   late final WaterEntryDao waterEntryDao = WaterEntryDao(this as AppDatabase);
+  late final WeightEntryDao weightEntryDao = WeightEntryDao(
+    this as AppDatabase,
+  );
   late final TrackedSupplementDao trackedSupplementDao = TrackedSupplementDao(
     this as AppDatabase,
   );

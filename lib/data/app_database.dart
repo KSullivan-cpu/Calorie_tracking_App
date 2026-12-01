@@ -2,8 +2,6 @@
 import 'package:drift_flutter/drift_flutter.dart';
 import 'enums.dart';
 import 'columns.dart';
-import 'enums.dart';
-import 'columns.dart';
 import 'tables.dart';
 import 'daos/user_dao.dart';
 import 'daos/per_user_targets_dao.dart';
@@ -11,6 +9,7 @@ import 'daos/food_entry_dao.dart';
 import 'daos/saved_item_dao.dart';
 import 'daos/lookup_cache_dao.dart';
 import 'daos/water_entry_dao.dart';
+import 'daos/weight_entry_dao.dart';
 import 'daos/tracked_supplement_dao.dart';
 import 'daos/supplement_entry_dao.dart';
 
@@ -27,7 +26,7 @@ part 'app_database.g.dart';
   daos: [
     UserDao, PerUserTargetsDao, FoodEntryDao,
     SavedItemDao, LookupCacheDao,
-    WaterEntryDao, TrackedSupplementDao, SupplementEntryDao,
+    WaterEntryDao, WeightEntryDao, TrackedSupplementDao, SupplementEntryDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {

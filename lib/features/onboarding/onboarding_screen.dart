@@ -38,6 +38,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _carbsPct = TextEditingController();
   final _fatsPct = TextEditingController();
   final _water = TextEditingController(); // oz/day (Slice 3 FSD §3.3)
+  final _weight = TextEditingController(); // lbs (Slice 4 FSD §3.4, W4)
 
   /// Supplements Yes/No (Slice 3 FSD §3.3, Stage 4 O2). Null = unanswered.
   /// Once any supplement exists the answer is locked to Yes (O3).
@@ -58,6 +59,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _carbsPct,
       _fatsPct,
       _water,
+      _weight,
     ]) {
       c.dispose();
     }
@@ -88,6 +90,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (waterText.isNotEmpty && (water == null || water <= 0)) {
       setState(() => _error = 'Water target must be a number more than 0 oz, '
           'or leave it blank to not track water.');
+      return;
+    }
+
+    // Weight (Slice 4 FSD §3.4, W4): blank = not tracked; else > 0 lbs.
+    final weightText = _weight.text.trim();
+    final weight = _parseDouble(_weight);
+    if (weightText.isNotEmpty && (weight == null || weight <= 0)) {
+      setState(() => _error = 'Weight target must be a number more than 0 '
+          'lbs, or leave it blank to not track a weight target.');
       return;
     }
 
@@ -127,7 +138,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       fatsLimitG:
           fatsLimitG == null ? const Value.absent() : Value(fatsLimitG),
       waterTarget: val(water),
-      // weight_target stays absent -> null (Slice 4).
+      weightTarget: val(weight),
     );
 
     setState(() {
@@ -172,6 +183,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           _field(_fiber, 'Fiber target', 'g/day'),
           _section('Hydration'),
           _field(_water, 'Water target', 'oz/day'),
+          _section('Weight'),
+          _field(_weight, 'Weight target', 'lbs'),
           _section('Supplements'),
           _supplements(),
           if (_error != null) ...[
