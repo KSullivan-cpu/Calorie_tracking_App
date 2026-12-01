@@ -6,7 +6,7 @@ import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/sync/backup_link.dart'
     show BackupLink;
 import 'package:calorie_tracking_app/data/sync/restore.dart';
-import 'package:calorie_tracking_app/features/dashboard/dashboard_screen.dart';
+import 'package:calorie_tracking_app/features/shell/home_shell.dart';
 import 'package:calorie_tracking_app/features/settings/link_email_flow.dart'
     show EmailDialog;
 import 'package:calorie_tracking_app/features/supplements/supplement_dialog.dart';
@@ -139,7 +139,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => DashboardScreen(userId: widget.userId),
+        builder: (_) => HomeShell(userId: widget.userId),
       ),
     );
   }

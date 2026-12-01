@@ -3,15 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
-import 'package:calorie_tracking_app/features/attention/needs_attention.dart';
 import 'package:calorie_tracking_app/features/dashboard/backup_nudge.dart';
 import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
 import 'package:calorie_tracking_app/features/dashboard/supplement_tile.dart';
 import 'package:calorie_tracking_app/features/dashboard/unverified_note.dart';
-import 'package:calorie_tracking_app/features/entry/entry_screen.dart';
-import 'package:calorie_tracking_app/features/quicklog/quick_log_screen.dart';
-import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
 
 /// Stage 2d dashboard = the "today" view (MARD §1.4). Committed 8-metric totals
 /// vs targets, rendered with the shared dual-semantic bars, grouped build-up vs
@@ -27,52 +23,9 @@ class DashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Today'),
-        actions: [
-          NeedsAttentionBadge(userId: userId),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => SettingsScreen(userId: userId),
-              ),
-            ),
-          ),
-        ],
-      ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          // Slice 3 FSD §3.4 (D1, D8): quick-log button, always shown.
-          FloatingActionButton.extended(
-            heroTag: 'quicklog',
-            backgroundColor:
-                Theme.of(context).colorScheme.secondaryContainer,
-            foregroundColor:
-                Theme.of(context).colorScheme.onSecondaryContainer,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                  builder: (_) => QuickLogScreen(userId: userId)),
-            ),
-            icon: const Icon(Icons.water_drop_outlined),
-            label: const Text('Water & supplements'),
-          ),
-          const SizedBox(height: 12),
-          FloatingActionButton.extended(
-            heroTag: 'food',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => EntryScreen(userId: userId)),
-            ),
-            icon: const Icon(Icons.add),
-            label: const Text('Log food'),
-          ),
-        ],
-      ),
-      body: StreamBuilder<PerUserTarget?>(
+    // Slice 4 Stage 1: the app bar + log buttons moved to HomeShell; this
+    // widget is now the Today tab body only.
+    return StreamBuilder<PerUserTarget?>(
         stream: db.perUserTargetsDao.watchTargets(userId),
         builder: (context, targetSnap) {
           final targets = targetSnap.data;
@@ -157,8 +110,7 @@ class DashboardScreen extends StatelessWidget {
             },
           );
         },
-      ),
-    );
+      );
   }
 
   Widget _header(String t) => Padding(

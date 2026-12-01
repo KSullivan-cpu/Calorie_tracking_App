@@ -11,7 +11,7 @@ import 'data/sync/reconciliation.dart';
 import 'data/sync/restore.dart';
 import 'data/sync/sync_health.dart';
 import 'data/sync/sync_triggers.dart';
-import 'features/dashboard/dashboard_screen.dart';
+import 'features/shell/home_shell.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/restore/restore_screen.dart';
 
@@ -113,7 +113,7 @@ class CalorieApp extends StatelessWidget {
       home: restoreLanded
           ? const RestoreScreen()
           : hasTargets
-              ? DashboardScreen(userId: userId)
+              ? HomeShell(userId: userId)
               : OnboardingScreen(userId: userId),
     );
   }

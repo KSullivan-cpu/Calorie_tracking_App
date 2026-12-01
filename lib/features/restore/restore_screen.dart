@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/sync/restore.dart';
-import 'package:calorie_tracking_app/features/dashboard/dashboard_screen.dart';
+import 'package:calorie_tracking_app/features/shell/home_shell.dart';
 import 'package:calorie_tracking_app/features/onboarding/onboarding_screen.dart';
 
 /// Restore prompt (Slice 2 FSD §3.6, §5.5 steps 2–3, 5). Opened once the
@@ -210,7 +210,7 @@ Future<void> goHome(NavigatorState nav) async {
   nav.pushAndRemoveUntil(
     MaterialPageRoute(
       builder: (_) => targets != null
-          ? DashboardScreen(userId: userId)
+          ? HomeShell(userId: userId)
           : OnboardingScreen(userId: userId),
     ),
     (_) => false,

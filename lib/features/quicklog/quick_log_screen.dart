@@ -137,7 +137,7 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Water & supplements')),
+      appBar: AppBar(title: const Text('Quick log')),
       body: SafeArea(
         top: false,
         child: ListView(
