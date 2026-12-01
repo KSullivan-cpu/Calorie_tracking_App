@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:calorie_tracking_app/features/attention/needs_attention.dart';
 import 'package:calorie_tracking_app/features/dashboard/dashboard_screen.dart';
 import 'package:calorie_tracking_app/features/entry/entry_screen.dart';
+import 'package:calorie_tracking_app/features/history/history_screen.dart';
 import 'package:calorie_tracking_app/features/quicklog/quick_log_screen.dart';
 import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
 
@@ -47,7 +48,7 @@ class _HomeShellState extends State<HomeShell> {
         index: _tab,
         children: [
           DashboardScreen(userId: userId),
-          const _HistoryPlaceholder(),
+          HistoryScreen(userId: userId),
           const _TrendsTab(),
         ],
       ),
@@ -101,15 +102,6 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
-}
-
-/// Stage 4 builds History (FSD §3.5).
-class _HistoryPlaceholder extends StatelessWidget {
-  const _HistoryPlaceholder();
-
-  @override
-  Widget build(BuildContext context) =>
-      const _Placeholder('History — coming in Slice 4 Stage 4');
 }
 
 /// Trends with Week | Month sub-tabs (FSD §3.1). Content = Stage 5.

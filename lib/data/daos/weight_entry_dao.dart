@@ -129,4 +129,17 @@ class WeightEntryDao extends DatabaseAccessor<AppDatabase>
             ..orderBy([(w) => OrderingTerm.desc(w.entryTimestamp)])
             ..limit(1))
           .getSingleOrNull();
+
+  /// Live active readings with entry_timestamp in [from, to), oldest first
+  /// (Slice 4: History). At most one per local day (W3).
+  Stream<List<WeightEntry>> watchEntriesInRange(
+          String userId, DateTime from, DateTime to) =>
+      (select(weightEntries)
+            ..where((w) =>
+                w.userId.equals(userId) &
+                w.deletedAt.isNull() &
+                w.entryTimestamp.isBiggerOrEqualValue(from) &
+                w.entryTimestamp.isSmallerThanValue(to))
+            ..orderBy([(w) => OrderingTerm.asc(w.entryTimestamp)]))
+          .watch();
 }

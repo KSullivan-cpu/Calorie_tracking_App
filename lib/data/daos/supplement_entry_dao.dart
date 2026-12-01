@@ -14,6 +14,13 @@ class SupplementCount {
   const SupplementCount(this.supplement, this.count);
 }
 
+/// One supplement taking with its supplement's name (History, Slice 4 H3).
+class SupplementTaking {
+  final SupplementEntry entry;
+  final String name;
+  const SupplementTaking(this.entry, this.name);
+}
+
 /// Supplement entries (Slice 3 FSD §4, §6.2). One row per taking
 /// (Arch Decision 12). Every write and its outbox entry share ONE
 /// transaction (Slice 2 FSD §5.2 invariant).
@@ -91,6 +98,26 @@ class SupplementEntryDao extends DatabaseAccessor<AppDatabase>
     return q.watch().map((rows) => rows
         .map((r) => SupplementCount(
             r.readTable(trackedSupplements), r.read(taken) ?? 0))
+        .toList());
+  }
+
+  /// Live active takings with entry_timestamp in [from, to), oldest first,
+  /// each with its supplement's name (Slice 4: History). The supplement is
+  /// joined even if since soft-deleted, so past takings keep their name.
+  Stream<List<SupplementTaking>> watchEntriesInRange(
+      String userId, DateTime from, DateTime to) {
+    final q = select(supplementEntries).join([
+      innerJoin(trackedSupplements,
+          trackedSupplements.id.equalsExp(supplementEntries.supplementId)),
+    ])
+      ..where(supplementEntries.userId.equals(userId) &
+          supplementEntries.deletedAt.isNull() &
+          supplementEntries.entryTimestamp.isBiggerOrEqualValue(from) &
+          supplementEntries.entryTimestamp.isSmallerThanValue(to))
+      ..orderBy([OrderingTerm.asc(supplementEntries.entryTimestamp)]);
+    return q.watch().map((rows) => rows
+        .map((r) => SupplementTaking(r.readTable(supplementEntries),
+            r.readTable(trackedSupplements).name))
         .toList());
   }
 }
