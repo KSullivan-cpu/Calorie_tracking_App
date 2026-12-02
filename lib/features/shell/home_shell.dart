@@ -6,6 +6,7 @@ import 'package:calorie_tracking_app/features/entry/entry_screen.dart';
 import 'package:calorie_tracking_app/features/history/history_screen.dart';
 import 'package:calorie_tracking_app/features/quicklog/quick_log_screen.dart';
 import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
+import 'package:calorie_tracking_app/features/trends/month_screen.dart';
 import 'package:calorie_tracking_app/features/trends/week_screen.dart';
 
 /// Slice 4 FSD §3.1 (N1): bottom tab bar Today · History · Trends.
@@ -22,6 +23,20 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0; // opens to Today
+
+  /// G7: Trends Month best / worst tap → History jumps to that day.
+  final _historyJump = ValueNotifier<DateTime?>(null);
+
+  @override
+  void dispose() {
+    _historyJump.dispose();
+    super.dispose();
+  }
+
+  void _openInHistory(DateTime day) {
+    setState(() => _tab = 1);
+    _historyJump.value = day;
+  }
 
   static const _titles = ['Today', 'History', 'Trends'];
 
@@ -49,8 +64,8 @@ class _HomeShellState extends State<HomeShell> {
         index: _tab,
         children: [
           DashboardScreen(userId: userId),
-          HistoryScreen(userId: userId),
-          _TrendsTab(userId: userId),
+          HistoryScreen(userId: userId, jumpTo: _historyJump),
+          _TrendsTab(userId: userId, onOpenDay: _openInHistory),
         ],
       ),
       floatingActionButton: Column(
@@ -105,10 +120,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
-/// Trends with Week | Month sub-tabs (FSD §3.1). Content = Stage 5.
+/// Trends with Week | Month sub-tabs (FSD §3.1, §3.6–§3.7).
 class _TrendsTab extends StatelessWidget {
   final String userId;
-  const _TrendsTab({required this.userId});
+  final void Function(DateTime day) onOpenDay;
+  const _TrendsTab({required this.userId, required this.onOpenDay});
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +137,7 @@ class _TrendsTab extends StatelessWidget {
             child: TabBarView(
               children: [
                 WeekScreen(userId: userId),
-                const _Placeholder('Month — coming in Slice 4 Stage 5'),
+                MonthScreen(userId: userId, onOpenDay: onOpenDay),
               ],
             ),
           ),
@@ -129,17 +145,4 @@ class _TrendsTab extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Placeholder extends StatelessWidget {
-  final String text;
-  const _Placeholder(this.text);
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(text, textAlign: TextAlign.center),
-        ),
-      );
 }

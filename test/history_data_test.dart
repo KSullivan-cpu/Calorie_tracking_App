@@ -89,4 +89,14 @@ void main() {
         [MealType.breakfast, MealType.lunch, MealType.dinner]);
     expect(g[MealType.lunch]!.map((e) => e.calories), [100, 400]);
   });
+
+  test('G7: pages needed to reach a day', () {
+    final t = DateTime(2026, 12, 2);
+    expect(historyDaysToReach(t, DateTime(2026, 11, 30), 7), 7); // in range
+    expect(historyDaysToReach(t, DateTime(2026, 11, 26), 7), 7); // 7th day
+    expect(historyDaysToReach(t, DateTime(2026, 11, 25), 7), 14); // 8th day
+    expect(historyDaysToReach(t, DateTime(2026, 11, 4), 7), 35); // 29 days
+    expect(historyDaysToReach(t, DateTime(2026, 11, 25), 21), 21); // keep
+    expect(historyDaysToReach(t, DateTime(2026, 12, 3), 7), 7); // future
+  });
 }

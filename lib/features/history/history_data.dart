@@ -102,3 +102,16 @@ List<HistoryDay> buildHistoryDays({
   }
   return out;
 }
+
+/// G7: History length (whole 7-day pages, at least [current]) that reaches
+/// back to [day]. Days after today aren't reachable → [current].
+int historyDaysToReach(DateTime today, DateTime day, int current) {
+  final dayDiff = DateTime.utc(today.year, today.month, today.day)
+      .difference(DateTime.utc(day.year, day.month, day.day))
+      .inDays;
+  if (dayDiff < 0) return current;
+  final needed = dayDiff + 1;
+  final pages = (needed + kHistoryPageDays - 1) ~/ kHistoryPageDays;
+  final days = pages * kHistoryPageDays;
+  return days > current ? days : current;
+}
