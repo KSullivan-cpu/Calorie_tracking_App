@@ -6,6 +6,7 @@ import 'package:calorie_tracking_app/features/entry/entry_screen.dart';
 import 'package:calorie_tracking_app/features/history/history_screen.dart';
 import 'package:calorie_tracking_app/features/quicklog/quick_log_screen.dart';
 import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
+import 'package:calorie_tracking_app/features/trends/week_screen.dart';
 
 /// Slice 4 FSD §3.1 (N1): bottom tab bar Today · History · Trends.
 /// The shell owns the app bar actions (Needs-attention badge + Settings, on
@@ -49,7 +50,7 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           DashboardScreen(userId: userId),
           HistoryScreen(userId: userId),
-          const _TrendsTab(),
+          _TrendsTab(userId: userId),
         ],
       ),
       floatingActionButton: Column(
@@ -106,20 +107,21 @@ class _HomeShellState extends State<HomeShell> {
 
 /// Trends with Week | Month sub-tabs (FSD §3.1). Content = Stage 5.
 class _TrendsTab extends StatelessWidget {
-  const _TrendsTab();
+  final String userId;
+  const _TrendsTab({required this.userId});
 
   @override
   Widget build(BuildContext context) {
-    return const DefaultTabController(
+    return DefaultTabController(
       length: 2,
       child: Column(
         children: [
-          TabBar(tabs: [Tab(text: 'Week'), Tab(text: 'Month')]),
+          const TabBar(tabs: [Tab(text: 'Week'), Tab(text: 'Month')]),
           Expanded(
             child: TabBarView(
               children: [
-                _Placeholder('Week — coming in Slice 4 Stage 5'),
-                _Placeholder('Month — coming in Slice 4 Stage 5'),
+                WeekScreen(userId: userId),
+                const _Placeholder('Month — coming in Slice 4 Stage 5'),
               ],
             ),
           ),

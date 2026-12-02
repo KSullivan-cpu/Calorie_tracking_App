@@ -18,7 +18,12 @@ class SupplementCount {
 class SupplementTaking {
   final SupplementEntry entry;
   final String name;
-  const SupplementTaking(this.entry, this.name);
+
+  /// The taken supplement (even if since soft-deleted) — type and daily
+  /// target feed Trends (Slice 4 Stage 5). Null only in tests.
+  final TrackedSupplement? supplement;
+
+  const SupplementTaking(this.entry, this.name, {this.supplement});
 }
 
 /// Supplement entries (Slice 3 FSD §4, §6.2). One row per taking
@@ -116,8 +121,11 @@ class SupplementEntryDao extends DatabaseAccessor<AppDatabase>
           supplementEntries.entryTimestamp.isSmallerThanValue(to))
       ..orderBy([OrderingTerm.asc(supplementEntries.entryTimestamp)]);
     return q.watch().map((rows) => rows
-        .map((r) => SupplementTaking(r.readTable(supplementEntries),
-            r.readTable(trackedSupplements).name))
+        .map((r) {
+          final sup = r.readTable(trackedSupplements);
+          return SupplementTaking(r.readTable(supplementEntries), sup.name,
+              supplement: sup);
+        })
         .toList());
   }
 }
