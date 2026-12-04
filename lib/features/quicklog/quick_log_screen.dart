@@ -5,6 +5,7 @@ import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
 import 'package:calorie_tracking_app/data/daos/weight_entry_dao.dart';
 import 'package:calorie_tracking_app/data/enums.dart';
+import 'package:calorie_tracking_app/features/fasting/fasting_section.dart';
 import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
 import 'package:calorie_tracking_app/features/supplements/supplement_status.dart';
 import 'package:calorie_tracking_app/features/weight/weight_format.dart';
@@ -197,6 +198,13 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
     ));
   }
 
+  /// Plain message, no Undo (a refused fast action).
+  void _notify(String message) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -209,6 +217,11 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
             _waterSection(context),
             _supplementsSection(context),
             _weightSection(context),
+            FastingSection(
+              userId: widget.userId,
+              confirm: _confirm,
+              notify: _notify,
+            ),
           ],
         ),
       ),

@@ -35,6 +35,14 @@ class WeightEntries extends Table
   RealColumn get weight => real()();
 }
 
+/// Fast period (Architecture v1.0.4; Slice 4 FSD §6.5). entry_timestamp =
+/// the fast's start; end_timestamp null = running. One running fast and no
+/// overlap are enforced in FastPeriodDao.
+class FastPeriods extends Table
+    with BaseColumns, UserScoped, SoftDeletable, Versioned, EntryEvent {
+  DateTimeColumn get endTimestamp => dateTime().nullable()();
+}
+
 class TrackedSupplements extends Table
     with BaseColumns, UserScoped, SoftDeletable, Versioned {
   TextColumn get name             => text()();

@@ -12,13 +12,14 @@ import 'daos/water_entry_dao.dart';
 import 'daos/weight_entry_dao.dart';
 import 'daos/tracked_supplement_dao.dart';
 import 'daos/supplement_entry_dao.dart';
+import 'daos/fast_period_dao.dart';
 
 part 'app_database.g.dart';
 
 @DriftDatabase(
   tables: [
     Users, PerUserTargets, FoodEntries,
-    WaterEntries, WeightEntries,
+    WaterEntries, WeightEntries, FastPeriods,
     TrackedSupplements, SupplementEntries,
     SavedItems, LookupCacheEntries,
     OutboxEntries,
@@ -27,14 +28,20 @@ part 'app_database.g.dart';
     UserDao, PerUserTargetsDao, FoodEntryDao,
     SavedItemDao, LookupCacheDao,
     WaterEntryDao, WeightEntryDao, TrackedSupplementDao, SupplementEntryDao,
+    FastPeriodDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
       : super(executor ?? driftDatabase(name: 'calorie_tracking'));
 
+  /// v2 (Slice 4 Stage 6): + fast_periods. First migration since Stage 0.
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  Future<void> _createFastPeriodIndex() =>
+      customStatement('CREATE INDEX IF NOT EXISTS idx_fast_periods_user_time '
+          'ON fast_periods (user_id, entry_timestamp) WHERE deleted_at IS NULL');
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -47,6 +54,7 @@ class AppDatabase extends _$AppDatabase {
               'ON water_entries (user_id, entry_timestamp) WHERE deleted_at IS NULL');
           await customStatement('CREATE INDEX idx_weight_entries_user_time '
               'ON weight_entries (user_id, entry_timestamp) WHERE deleted_at IS NULL');
+          await _createFastPeriodIndex();
           await customStatement('CREATE INDEX idx_supp_entries_user_time '
               'ON supplement_entries (user_id, entry_timestamp) WHERE deleted_at IS NULL');
           await customStatement('CREATE INDEX idx_supp_entries_supp_time '
@@ -63,6 +71,14 @@ class AppDatabase extends _$AppDatabase {
 
           await customStatement('CREATE INDEX idx_outbox_queued '
               'ON outbox_entries (queued_at)');
+        },
+        // Additive only (Architecture §2.6): each step creates what its
+        // version introduced; existing rows are untouched.
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(fastPeriods);
+            await _createFastPeriodIndex();
+          }
         },
       );
 }

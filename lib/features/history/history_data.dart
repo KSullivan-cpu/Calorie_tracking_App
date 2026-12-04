@@ -6,6 +6,7 @@ library;
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
 import 'package:calorie_tracking_app/data/enums.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 
 /// History loads this many days at a time (H1).
@@ -26,6 +27,13 @@ class HistoryDay {
   /// That day's reading, if any (one per day, W3).
   final WeightEntry? weight;
 
+  /// F4: a fast overlaps this day ("Fasting" tag).
+  final bool fasting;
+
+  /// Fasts that start / end on this day (times listed under the entries).
+  final List<FastSpan> fastStarts;
+  final List<FastSpan> fastEnds;
+
   const HistoryDay({
     required this.day,
     required this.input,
@@ -33,12 +41,20 @@ class HistoryDay {
     this.water = const [],
     this.supplements = const [],
     this.weight,
+    this.fasting = false,
+    this.fastStarts = const [],
+    this.fastEnds = const [],
   });
 
   /// Nothing logged at all — header only (decision 2026-12-01: empty days
   /// still show so gaps are visible).
   bool get isEmpty =>
-      food.isEmpty && water.isEmpty && supplements.isEmpty && weight == null;
+      food.isEmpty &&
+      water.isEmpty &&
+      supplements.isEmpty &&
+      weight == null &&
+      fastStarts.isEmpty &&
+      fastEnds.isEmpty;
 
   /// H3: food under meal-type headings in MealType order (breakfast, lunch,
   /// snack, dinner); empty meals omitted.
@@ -64,8 +80,11 @@ List<HistoryDay> buildHistoryDays({
   List<WaterEntry> water = const [],
   List<SupplementTaking> supplements = const [],
   List<WeightEntry> weights = const [],
+  List<FastSpan> fasts = const [],
+  DateTime? now,
 }) {
   final inputs = groupByDay(food, water);
+  final fasting = fastDays(fasts, now ?? DateTime.now());
   Map<DateTime, List<T>> byDay<T>(List<T> xs, DateTime Function(T) at) {
     final m = <DateTime, List<T>>{};
     for (final x in xs) {
@@ -98,6 +117,12 @@ List<HistoryDay> buildHistoryDays({
       weight: w == null || w.isEmpty
           ? null
           : (w..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp))).last,
+      fasting: fasting.contains(d),
+      fastStarts: [for (final f in fasts) if (dayOf(f.start) == d) f],
+      fastEnds: [
+        for (final f in fasts)
+          if (f.end != null && dayOf(f.end!) == d) f,
+      ],
     ));
   }
   return out;

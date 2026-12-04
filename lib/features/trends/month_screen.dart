@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_format.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 import 'package:calorie_tracking_app/features/trends/month_data.dart';
 import 'package:calorie_tracking_app/features/trends/month_format.dart';
@@ -14,7 +16,7 @@ import 'package:calorie_tracking_app/features/weight/weight_stats.dart';
 
 /// Slice 4 FSD §3.7 (T3) — Trends Month. ‹ › by calendar month.
 /// Order: headline composite + best / worst → weight block → per-metric
-/// table → supplements (fasting line = Stage 6). Stage 5e.
+/// table → supplements → fasting line (Stage 6e). Stage 5e.
 /// [onOpenDay] = best / worst-day tap → History (G7, wired in 5f).
 class MonthScreen extends StatefulWidget {
   final String userId;
@@ -33,6 +35,7 @@ class _MonthScreenState extends State<MonthScreen>
   late Stream<List<WaterEntry>> _water;
   late Stream<List<SupplementTaking>> _supps;
   late Stream<List<WeightEntry>> _weights;
+  late Stream<List<FastPeriod>> _fasts;
   late final Stream<PerUserTarget?> _targets =
       db.perUserTargetsDao.watchTargets(widget.userId);
   late final Stream<List<TrackedSupplement>> _active =
@@ -45,6 +48,7 @@ class _MonthScreenState extends State<MonthScreen>
     _water = db.waterEntryDao.watchEntriesInRange(u, from, to);
     _weights = db.weightEntryDao.watchEntriesInRange(u, from, to);
     _supps = db.supplementEntryDao.watchEntriesInRange(u, from, to);
+    _fasts = db.fastPeriodDao.watchOverlapping(u, from, to);
   }
 
   @override
@@ -95,7 +99,11 @@ class _MonthScreenState extends State<MonthScreen>
               stream: _supps,
               builder: (context, sSnap) => StreamBuilder<List<WeightEntry>>(
                 stream: _weights,
-                builder: (context, kSnap) {
+                builder: (context, kSnap) => StreamBuilder<List<FastPeriod>>(
+                stream: _fasts,
+                builder: (context, xSnap) {
+                  final spans = spansOf(xSnap.data ?? const []);
+                  final now = DateTime.now();
                   final month = buildMonth(
                     monthStart: _month,
                     days: groupByDay(
@@ -108,9 +116,12 @@ class _MonthScreenState extends State<MonthScreen>
                     supplements: sSnap.data ?? const [],
                     activeSupplements: aSnap.data ?? const [],
                     today: _today,
+                    fullFastDays: fullFastDays(spans, now),
                   );
-                  return _body(context, month);
+                  return _body(
+                      context, month, monthFasting(spans, _month, now));
                 },
+                ),
               ),
             ),
           ),
@@ -119,7 +130,7 @@ class _MonthScreenState extends State<MonthScreen>
     );
   }
 
-  Widget _body(BuildContext context, MonthData m) {
+  Widget _body(BuildContext context, MonthData m, MonthFasting fasting) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     Widget section(String title) => Padding(
@@ -226,6 +237,15 @@ class _MonthScreenState extends State<MonthScreen>
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
               child: Text(supplementMonthLine(s)),
             ),
+        ],
+
+        // 5. Fasting line (F5) — includes today; shown when any fast.
+        if (!fasting.isEmpty) ...[
+          section('Fasting'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(monthFastingLine(fasting)),
+          ),
         ],
       ],
     );

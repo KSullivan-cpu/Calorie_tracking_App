@@ -37,6 +37,7 @@ class Reconciliation {
     'saved_items',
     'water_entries',
     'weight_entries',
+    'fast_periods', // Slice 4 Stage 6b (FSD §5 LG-2)
     'tracked_supplements',
     'supplement_entries',
   ];

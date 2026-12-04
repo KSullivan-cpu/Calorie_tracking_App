@@ -167,6 +167,7 @@ class Restore {
         targets: await n('per_user_targets'),
         water: await n('water_entries'),
         weight: await n('weight_entries'),
+        fasts: await n('fast_periods'),
         supplements: await n('tracked_supplements'),
         supplementEntries: await n('supplement_entries'),
       );
@@ -189,6 +190,7 @@ class Restore {
       '(SELECT COUNT(*) FROM per_user_targets) + '
       '(SELECT COUNT(*) FROM water_entries) + '
       '(SELECT COUNT(*) FROM weight_entries) + '
+      '(SELECT COUNT(*) FROM fast_periods) + '
       '(SELECT COUNT(*) FROM tracked_supplements) + '
       '(SELECT COUNT(*) FROM supplement_entries) AS n',
     ).getSingle();
@@ -205,6 +207,7 @@ class Restore {
     'saved_items',
     'water_entries',
     'weight_entries',
+    'fast_periods',
     'tracked_supplements',
     'supplement_entries',
   ];
@@ -217,6 +220,7 @@ class Restore {
     'saved_items': 'saved items',
     'water_entries': 'water entries',
     'weight_entries': 'weight entries',
+    'fast_periods': 'fasts',
     'tracked_supplements': 'supplements',
     'supplement_entries': 'supplement entries',
   };
@@ -229,6 +233,7 @@ class Restore {
     'updated_at',
     'deleted_at',
     'entry_timestamp',
+    'end_timestamp', // fast_periods (Slice 4 Stage 6b)
   };
   static const _boolCols = {'is_verified'};
 
@@ -393,26 +398,27 @@ class Restore {
 enum RestoreStart { sent, noBackup, offline, rateLimited, failed }
 
 class BackupCounts {
-  final int foodEntries, savedItems, targets, water, weight, supplements,
-      supplementEntries;
+  final int foodEntries, savedItems, targets, water, weight, fasts,
+      supplements, supplementEntries;
   const BackupCounts({
     required this.foodEntries,
     required this.savedItems,
     required this.targets,
     required this.water,
     required this.weight,
+    required this.fasts,
     required this.supplements,
     required this.supplementEntries,
   });
 
   /// "Has a backup" = any synced row besides `users` (Option C).
   bool get hasData =>
-      foodEntries + savedItems + targets + water + weight + supplements +
-          supplementEntries >
+      foodEntries + savedItems + targets + water + weight + fasts +
+          supplements + supplementEntries >
       0;
 
   @override
   String toString() => 'food=$foodEntries saved=$savedItems '
-      'targets=$targets water=$water weight=$weight '
+      'targets=$targets water=$water weight=$weight fasts=$fasts '
       'supplements=$supplements supplementEntries=$supplementEntries';
 }

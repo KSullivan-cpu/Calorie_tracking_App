@@ -59,6 +59,16 @@ class DayEntries extends StatelessWidget {
                 _time(context, day.weight!.entryTimestamp),
                 pending: pending.contains(day.weight!.id)),
           ],
+          // F4: start / end times on the start and end days (2026-12-03).
+          if (day.fastStarts.isNotEmpty || day.fastEnds.isNotEmpty) ...[
+            const _Section('Fasting'),
+            for (final f in day.fastEnds)
+              _LineRow('Fast ended', _time(context, f.end!),
+                  pending: pending.contains(f.id)),
+            for (final f in day.fastStarts)
+              _LineRow('Fast started', _time(context, f.start),
+                  pending: pending.contains(f.id)),
+          ],
         ],
       ),
     );

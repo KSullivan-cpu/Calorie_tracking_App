@@ -23,7 +23,8 @@ String historyDayLabel(DateTime day, DateTime today) {
 /// calories vs target · "X of Y met" (today: "so far") · water · weight.
 /// Not counted (no food) → "No data" replaces calories + met (T6); water and
 /// weight still show when logged. Untargeted segment → value only. No scored
-/// metrics tracked → met segment omitted. Fasting tag lands in Stage 6.
+/// metrics tracked → met segment omitted. "Fasting" last on any day a fast
+/// overlaps (F4).
 String compactHeader(HistoryDay h, PerUserTarget? t, DateTime today) {
   final parts = <String>[];
   final score = scoreDay(h.day, h.input, t, today);
@@ -46,6 +47,7 @@ String compactHeader(HistoryDay h, PerUserTarget? t, DateTime today) {
         : '$w / ${fmtNum(waterTarget)} oz water');
   }
   if (h.weight != null) parts.add('${fmtLbs(h.weight!.weight)} lbs');
+  if (h.fasting) parts.add('Fasting');
   return parts.join(' · ');
 }
 

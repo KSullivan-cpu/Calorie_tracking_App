@@ -1,0 +1,50 @@
+/// Fast period time rules (Slice 4 FSD §3.2). Pure — no database, so they
+/// unit-test directly; FastPeriodDao re-checks them inside its transactions.
+
+/// How far back a Start / End time may be edited (FSD §3.2).
+const kFastBackEdit = Duration(hours: 48);
+
+/// Why a Start / End / resume was refused.
+enum FastRuleError {
+  /// Picked time is after now.
+  future,
+
+  /// Picked time is more than [kFastBackEdit] before now.
+  tooFarBack,
+
+  /// End is at or before the running fast's start.
+  endNotAfterStart,
+
+  /// Start while a fast is already running.
+  alreadyRunning,
+
+  /// End while no fast is running.
+  notRunning,
+
+  /// Resume target isn't the most recent ended fast (or a fast is running).
+  cannotResume,
+}
+
+class FastRuleException implements Exception {
+  final FastRuleError error;
+  const FastRuleException(this.error);
+  @override
+  String toString() => 'FastRuleException(${error.name})';
+}
+
+/// Shared window check for a picked Start or End time.
+FastRuleError? checkPickedTime(DateTime t, DateTime now) {
+  if (t.isAfter(now)) return FastRuleError.future;
+  if (t.isBefore(now.subtract(kFastBackEdit))) return FastRuleError.tooFarBack;
+  return null;
+}
+
+/// End time: inside the window AND strictly after the fast's start.
+FastRuleError? checkEnd(DateTime end, DateTime start, DateTime now) =>
+    checkPickedTime(end, now) ??
+    (end.isAfter(start) ? null : FastRuleError.endNotAfterStart);
+
+/// LG-3: a Start at or before the most recent fast's end overlaps it, so the
+/// UI offers to resume that fast instead of creating a new one.
+bool overlapsLast(DateTime start, DateTime? lastEnd) =>
+    lastEnd != null && !start.isAfter(lastEnd);

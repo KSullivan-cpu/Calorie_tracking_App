@@ -8,6 +8,8 @@ import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
 import 'package:calorie_tracking_app/features/dashboard/supplement_tile.dart';
 import 'package:calorie_tracking_app/features/dashboard/unverified_note.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
+import 'package:calorie_tracking_app/features/fasting/fasting_chip.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 import 'package:calorie_tracking_app/features/weight/weight_tile.dart';
 import 'package:calorie_tracking_app/features/weight/weight_chart_screen.dart';
@@ -29,9 +31,17 @@ class DashboardScreen extends StatelessWidget {
     // Slice 4 Stage 1: the app bar + log buttons moved to HomeShell; this
     // widget is now the Today tab body only.
     // Slice 4 Stage 3c (R4): the 7 days before today feed the calorie /
-    // water "7-day avg" lines. Fasting days plug in at Stage 6.
+    // water "7-day avg" lines. Stage 6e: full fasting days leave the
+    // calorie average (§4.5 LG-1); a running fast shows the chip (F4).
     final today = _todayStart;
     final weekAgo = addDays(today, -kAvgWindowDays);
+    return StreamBuilder<List<FastPeriod>>(
+      stream: db.fastPeriodDao
+          .watchOverlapping(userId, weekAgo, addDays(today, 1)),
+      builder: (context, fastSnap) {
+      final fasts = fastSnap.data ?? const <FastPeriod>[];
+      final fullFast = fullFastDays(spansOf(fasts), DateTime.now());
+      final running = fasts.where((f) => f.endTimestamp == null).firstOrNull;
     return StreamBuilder<List<FoodEntry>>(
       stream: db.foodEntryDao.watchEntriesInRange(userId, weekAgo, today),
       builder: (context, pastFoodSnap) =>
@@ -44,7 +54,10 @@ class DashboardScreen extends StatelessWidget {
       String avgCaption(double? v, String unit) =>
           '7-day avg ${v == null ? '—' : '${v.round()} $unit'}';
       final calAvg = avgCaption(
-          rollingAvg(calorieAvgValues(past, today), yesterday), 'kcal');
+          rollingAvg(
+              calorieAvgValues(past, today, fullFastDays: fullFast),
+              yesterday),
+          'kcal');
       final waterAvg =
           avgCaption(rollingAvg(waterAvgValues(past, today), yesterday), 'oz');
     // Slice 4 Stage 2e: weight readings for the Weight tile (FSD §3.3).
@@ -111,6 +124,10 @@ class DashboardScreen extends StatelessWidget {
                 children: [
                   // FSD §3.7 one-time backup nudge (Stage 6c).
                   const BackupNudge(),
+                  if (running != null) ...[
+                    FastingChip(start: running.entryTimestamp),
+                    const SizedBox(height: 8),
+                  ],
                   if (nUnverified > 0) ...[
                     UnverifiedNote(count: nUnverified),
                     const SizedBox(height: 12),
@@ -159,6 +176,8 @@ class DashboardScreen extends StatelessWidget {
     );
       },
     ),
+    );
+      },
     );
   }
 

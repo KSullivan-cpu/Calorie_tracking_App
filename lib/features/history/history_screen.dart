@@ -4,6 +4,7 @@ import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
 import 'package:calorie_tracking_app/data/sync/outbox.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
 import 'package:calorie_tracking_app/features/history/history_data.dart';
 import 'package:calorie_tracking_app/features/history/history_entries.dart';
 import 'package:calorie_tracking_app/features/history/history_format.dart';
@@ -44,6 +45,7 @@ class _HistoryScreenState extends State<HistoryScreen>
   late Stream<List<WaterEntry>> _water;
   late Stream<List<SupplementTaking>> _supps;
   late Stream<List<WeightEntry>> _weights;
+  late Stream<List<FastPeriod>> _fasts;
   late final Stream<PerUserTarget?> _targets =
       db.perUserTargetsDao.watchTargets(widget.userId);
 
@@ -62,6 +64,7 @@ class _HistoryScreenState extends State<HistoryScreen>
     _water = db.waterEntryDao.watchEntriesInRange(u, from, to);
     _supps = db.supplementEntryDao.watchEntriesInRange(u, from, to);
     _weights = db.weightEntryDao.watchEntriesInRange(u, from, to);
+    _fasts = db.fastPeriodDao.watchOverlapping(u, from, to);
   }
 
   @override
@@ -149,7 +152,9 @@ class _HistoryScreenState extends State<HistoryScreen>
             stream: _supps,
             builder: (context, sSnap) => StreamBuilder<List<WeightEntry>>(
               stream: _weights,
-              builder: (context, kSnap) {
+              builder: (context, kSnap) => StreamBuilder<List<FastPeriod>>(
+              stream: _fasts,
+              builder: (context, xSnap) {
                 final days = buildHistoryDays(
                   from: _from,
                   today: _today,
@@ -157,10 +162,12 @@ class _HistoryScreenState extends State<HistoryScreen>
                   water: wSnap.data ?? const [],
                   supplements: sSnap.data ?? const [],
                   weights: kSnap.data ?? const [],
+                  fasts: spansOf(xSnap.data ?? const []),
                 );
                 return _list(
                     context, days, tSnap.data, pSnap.data ?? const {});
               },
+              ),
             ),
           ),
         ),

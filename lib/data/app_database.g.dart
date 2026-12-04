@@ -3409,6 +3409,521 @@ class WeightEntriesCompanion extends UpdateCompanion<WeightEntry> {
   }
 }
 
+class $FastPeriodsTable extends FastPeriods
+    with TableInfo<$FastPeriodsTable, FastPeriod> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FastPeriodsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: genUuidV7,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _versionMeta = const VerificationMeta(
+    'version',
+  );
+  @override
+  late final GeneratedColumn<int> version = GeneratedColumn<int>(
+    'version',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _entryTimestampMeta = const VerificationMeta(
+    'entryTimestamp',
+  );
+  @override
+  late final GeneratedColumn<DateTime> entryTimestamp =
+      GeneratedColumn<DateTime>(
+        'entry_timestamp',
+        aliasedName,
+        false,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _endTimestampMeta = const VerificationMeta(
+    'endTimestamp',
+  );
+  @override
+  late final GeneratedColumn<DateTime> endTimestamp = GeneratedColumn<DateTime>(
+    'end_timestamp',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    updatedAt,
+    userId,
+    deletedAt,
+    version,
+    entryTimestamp,
+    endTimestamp,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'fast_periods';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FastPeriod> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('version')) {
+      context.handle(
+        _versionMeta,
+        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
+      );
+    }
+    if (data.containsKey('entry_timestamp')) {
+      context.handle(
+        _entryTimestampMeta,
+        entryTimestamp.isAcceptableOrUnknown(
+          data['entry_timestamp']!,
+          _entryTimestampMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_entryTimestampMeta);
+    }
+    if (data.containsKey('end_timestamp')) {
+      context.handle(
+        _endTimestampMeta,
+        endTimestamp.isAcceptableOrUnknown(
+          data['end_timestamp']!,
+          _endTimestampMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FastPeriod map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FastPeriod(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      version: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}version'],
+      )!,
+      entryTimestamp: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}entry_timestamp'],
+      )!,
+      endTimestamp: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}end_timestamp'],
+      ),
+    );
+  }
+
+  @override
+  $FastPeriodsTable createAlias(String alias) {
+    return $FastPeriodsTable(attachedDatabase, alias);
+  }
+}
+
+class FastPeriod extends DataClass implements Insertable<FastPeriod> {
+  final String id;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final String userId;
+  final DateTime? deletedAt;
+  final int version;
+  final DateTime entryTimestamp;
+  final DateTime? endTimestamp;
+  const FastPeriod({
+    required this.id,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.userId,
+    this.deletedAt,
+    required this.version,
+    required this.entryTimestamp,
+    this.endTimestamp,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['user_id'] = Variable<String>(userId);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['version'] = Variable<int>(version);
+    map['entry_timestamp'] = Variable<DateTime>(entryTimestamp);
+    if (!nullToAbsent || endTimestamp != null) {
+      map['end_timestamp'] = Variable<DateTime>(endTimestamp);
+    }
+    return map;
+  }
+
+  FastPeriodsCompanion toCompanion(bool nullToAbsent) {
+    return FastPeriodsCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      userId: Value(userId),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      version: Value(version),
+      entryTimestamp: Value(entryTimestamp),
+      endTimestamp: endTimestamp == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endTimestamp),
+    );
+  }
+
+  factory FastPeriod.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FastPeriod(
+      id: serializer.fromJson<String>(json['id']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      userId: serializer.fromJson<String>(json['userId']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      version: serializer.fromJson<int>(json['version']),
+      entryTimestamp: serializer.fromJson<DateTime>(json['entryTimestamp']),
+      endTimestamp: serializer.fromJson<DateTime?>(json['endTimestamp']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'userId': serializer.toJson<String>(userId),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'version': serializer.toJson<int>(version),
+      'entryTimestamp': serializer.toJson<DateTime>(entryTimestamp),
+      'endTimestamp': serializer.toJson<DateTime?>(endTimestamp),
+    };
+  }
+
+  FastPeriod copyWith({
+    String? id,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    String? userId,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    int? version,
+    DateTime? entryTimestamp,
+    Value<DateTime?> endTimestamp = const Value.absent(),
+  }) => FastPeriod(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    userId: userId ?? this.userId,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    version: version ?? this.version,
+    entryTimestamp: entryTimestamp ?? this.entryTimestamp,
+    endTimestamp: endTimestamp.present ? endTimestamp.value : this.endTimestamp,
+  );
+  FastPeriod copyWithCompanion(FastPeriodsCompanion data) {
+    return FastPeriod(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      version: data.version.present ? data.version.value : this.version,
+      entryTimestamp: data.entryTimestamp.present
+          ? data.entryTimestamp.value
+          : this.entryTimestamp,
+      endTimestamp: data.endTimestamp.present
+          ? data.endTimestamp.value
+          : this.endTimestamp,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FastPeriod(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('userId: $userId, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('version: $version, ')
+          ..write('entryTimestamp: $entryTimestamp, ')
+          ..write('endTimestamp: $endTimestamp')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    updatedAt,
+    userId,
+    deletedAt,
+    version,
+    entryTimestamp,
+    endTimestamp,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FastPeriod &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.userId == this.userId &&
+          other.deletedAt == this.deletedAt &&
+          other.version == this.version &&
+          other.entryTimestamp == this.entryTimestamp &&
+          other.endTimestamp == this.endTimestamp);
+}
+
+class FastPeriodsCompanion extends UpdateCompanion<FastPeriod> {
+  final Value<String> id;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<String> userId;
+  final Value<DateTime?> deletedAt;
+  final Value<int> version;
+  final Value<DateTime> entryTimestamp;
+  final Value<DateTime?> endTimestamp;
+  final Value<int> rowid;
+  const FastPeriodsCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.version = const Value.absent(),
+    this.entryTimestamp = const Value.absent(),
+    this.endTimestamp = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  FastPeriodsCompanion.insert({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    required String userId,
+    this.deletedAt = const Value.absent(),
+    this.version = const Value.absent(),
+    required DateTime entryTimestamp,
+    this.endTimestamp = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : userId = Value(userId),
+       entryTimestamp = Value(entryTimestamp);
+  static Insertable<FastPeriod> custom({
+    Expression<String>? id,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<String>? userId,
+    Expression<DateTime>? deletedAt,
+    Expression<int>? version,
+    Expression<DateTime>? entryTimestamp,
+    Expression<DateTime>? endTimestamp,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (userId != null) 'user_id': userId,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (version != null) 'version': version,
+      if (entryTimestamp != null) 'entry_timestamp': entryTimestamp,
+      if (endTimestamp != null) 'end_timestamp': endTimestamp,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  FastPeriodsCompanion copyWith({
+    Value<String>? id,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<String>? userId,
+    Value<DateTime?>? deletedAt,
+    Value<int>? version,
+    Value<DateTime>? entryTimestamp,
+    Value<DateTime?>? endTimestamp,
+    Value<int>? rowid,
+  }) {
+    return FastPeriodsCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      userId: userId ?? this.userId,
+      deletedAt: deletedAt ?? this.deletedAt,
+      version: version ?? this.version,
+      entryTimestamp: entryTimestamp ?? this.entryTimestamp,
+      endTimestamp: endTimestamp ?? this.endTimestamp,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (version.present) {
+      map['version'] = Variable<int>(version.value);
+    }
+    if (entryTimestamp.present) {
+      map['entry_timestamp'] = Variable<DateTime>(entryTimestamp.value);
+    }
+    if (endTimestamp.present) {
+      map['end_timestamp'] = Variable<DateTime>(endTimestamp.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FastPeriodsCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('userId: $userId, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('version: $version, ')
+          ..write('entryTimestamp: $entryTimestamp, ')
+          ..write('endTimestamp: $endTimestamp, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $TrackedSupplementsTable extends TrackedSupplements
     with TableInfo<$TrackedSupplementsTable, TrackedSupplement> {
   @override
@@ -6920,6 +7435,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $FoodEntriesTable foodEntries = $FoodEntriesTable(this);
   late final $WaterEntriesTable waterEntries = $WaterEntriesTable(this);
   late final $WeightEntriesTable weightEntries = $WeightEntriesTable(this);
+  late final $FastPeriodsTable fastPeriods = $FastPeriodsTable(this);
   late final $TrackedSupplementsTable trackedSupplements =
       $TrackedSupplementsTable(this);
   late final $SupplementEntriesTable supplementEntries =
@@ -6947,6 +7463,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final SupplementEntryDao supplementEntryDao = SupplementEntryDao(
     this as AppDatabase,
   );
+  late final FastPeriodDao fastPeriodDao = FastPeriodDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6957,6 +7474,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     foodEntries,
     waterEntries,
     weightEntries,
+    fastPeriods,
     trackedSupplements,
     supplementEntries,
     savedItems,
@@ -8597,6 +9115,267 @@ typedef $$WeightEntriesTableProcessedTableManager =
         BaseReferences<_$AppDatabase, $WeightEntriesTable, WeightEntry>,
       ),
       WeightEntry,
+      PrefetchHooks Function()
+    >;
+typedef $$FastPeriodsTableCreateCompanionBuilder =
+    FastPeriodsCompanion Function({
+      Value<String> id,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      required String userId,
+      Value<DateTime?> deletedAt,
+      Value<int> version,
+      required DateTime entryTimestamp,
+      Value<DateTime?> endTimestamp,
+      Value<int> rowid,
+    });
+typedef $$FastPeriodsTableUpdateCompanionBuilder =
+    FastPeriodsCompanion Function({
+      Value<String> id,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<String> userId,
+      Value<DateTime?> deletedAt,
+      Value<int> version,
+      Value<DateTime> entryTimestamp,
+      Value<DateTime?> endTimestamp,
+      Value<int> rowid,
+    });
+
+class $$FastPeriodsTableFilterComposer
+    extends Composer<_$AppDatabase, $FastPeriodsTable> {
+  $$FastPeriodsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get entryTimestamp => $composableBuilder(
+    column: $table.entryTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get endTimestamp => $composableBuilder(
+    column: $table.endTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FastPeriodsTableOrderingComposer
+    extends Composer<_$AppDatabase, $FastPeriodsTable> {
+  $$FastPeriodsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get entryTimestamp => $composableBuilder(
+    column: $table.entryTimestamp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get endTimestamp => $composableBuilder(
+    column: $table.endTimestamp,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FastPeriodsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FastPeriodsTable> {
+  $$FastPeriodsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get version =>
+      $composableBuilder(column: $table.version, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get entryTimestamp => $composableBuilder(
+    column: $table.entryTimestamp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get endTimestamp => $composableBuilder(
+    column: $table.endTimestamp,
+    builder: (column) => column,
+  );
+}
+
+class $$FastPeriodsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FastPeriodsTable,
+          FastPeriod,
+          $$FastPeriodsTableFilterComposer,
+          $$FastPeriodsTableOrderingComposer,
+          $$FastPeriodsTableAnnotationComposer,
+          $$FastPeriodsTableCreateCompanionBuilder,
+          $$FastPeriodsTableUpdateCompanionBuilder,
+          (
+            FastPeriod,
+            BaseReferences<_$AppDatabase, $FastPeriodsTable, FastPeriod>,
+          ),
+          FastPeriod,
+          PrefetchHooks Function()
+        > {
+  $$FastPeriodsTableTableManager(_$AppDatabase db, $FastPeriodsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FastPeriodsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FastPeriodsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FastPeriodsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> version = const Value.absent(),
+                Value<DateTime> entryTimestamp = const Value.absent(),
+                Value<DateTime?> endTimestamp = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FastPeriodsCompanion(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                userId: userId,
+                deletedAt: deletedAt,
+                version: version,
+                entryTimestamp: entryTimestamp,
+                endTimestamp: endTimestamp,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                required String userId,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> version = const Value.absent(),
+                required DateTime entryTimestamp,
+                Value<DateTime?> endTimestamp = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FastPeriodsCompanion.insert(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                userId: userId,
+                deletedAt: deletedAt,
+                version: version,
+                entryTimestamp: entryTimestamp,
+                endTimestamp: endTimestamp,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FastPeriodsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FastPeriodsTable,
+      FastPeriod,
+      $$FastPeriodsTableFilterComposer,
+      $$FastPeriodsTableOrderingComposer,
+      $$FastPeriodsTableAnnotationComposer,
+      $$FastPeriodsTableCreateCompanionBuilder,
+      $$FastPeriodsTableUpdateCompanionBuilder,
+      (
+        FastPeriod,
+        BaseReferences<_$AppDatabase, $FastPeriodsTable, FastPeriod>,
+      ),
+      FastPeriod,
       PrefetchHooks Function()
     >;
 typedef $$TrackedSupplementsTableCreateCompanionBuilder =
@@ -10577,6 +11356,8 @@ class $AppDatabaseManager {
       $$WaterEntriesTableTableManager(_db, _db.waterEntries);
   $$WeightEntriesTableTableManager get weightEntries =>
       $$WeightEntriesTableTableManager(_db, _db.weightEntries);
+  $$FastPeriodsTableTableManager get fastPeriods =>
+      $$FastPeriodsTableTableManager(_db, _db.fastPeriods);
   $$TrackedSupplementsTableTableManager get trackedSupplements =>
       $$TrackedSupplementsTableTableManager(_db, _db.trackedSupplements);
   $$SupplementEntriesTableTableManager get supplementEntries =>

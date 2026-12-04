@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 import 'package:calorie_tracking_app/features/trends/week_charts.dart';
 import 'package:calorie_tracking_app/features/trends/week_data.dart';
@@ -27,6 +28,7 @@ class _WeekScreenState extends State<WeekScreen> with WidgetsBindingObserver {
   late Stream<List<WaterEntry>> _water;
   late Stream<List<SupplementTaking>> _supps;
   late Stream<List<WeightEntry>> _weights;
+  late Stream<List<FastPeriod>> _fasts;
   late final Stream<PerUserTarget?> _targets =
       db.perUserTargetsDao.watchTargets(widget.userId);
   late final Stream<List<TrackedSupplement>> _active =
@@ -42,6 +44,9 @@ class _WeekScreenState extends State<WeekScreen> with WidgetsBindingObserver {
     _water = db.waterEntryDao.watchEntriesInRange(u, from, to);
     _weights = db.weightEntryDao.watchEntriesInRange(u, from, to);
     _supps = db.supplementEntryDao.watchEntriesInRange(u, _weekStart, to);
+    // Same read window as food: the calorie average line needs full
+    // fasting days back to 6 days before Monday.
+    _fasts = db.fastPeriodDao.watchOverlapping(u, from, to);
   }
 
   @override
@@ -93,7 +98,11 @@ class _WeekScreenState extends State<WeekScreen> with WidgetsBindingObserver {
               stream: _supps,
               builder: (context, sSnap) => StreamBuilder<List<WeightEntry>>(
                 stream: _weights,
-                builder: (context, kSnap) {
+                builder: (context, kSnap) => StreamBuilder<List<FastPeriod>>(
+                stream: _fasts,
+                builder: (context, xSnap) {
+                  final spans = spansOf(xSnap.data ?? const []);
+                  final now = DateTime.now();
                   final week = buildWeek(
                     weekStart: _weekStart,
                     days: groupByDay(
@@ -106,9 +115,12 @@ class _WeekScreenState extends State<WeekScreen> with WidgetsBindingObserver {
                     supplements: sSnap.data ?? const [],
                     activeSupplements: aSnap.data ?? const [],
                     today: _today,
+                    fullFastDays: fullFastDays(spans, now),
+                    fastDays: fastDays(spans, now),
                   );
                   return _body(context, week);
                 },
+                ),
               ),
             ),
           ),
@@ -214,6 +226,7 @@ class _WeekHeader extends StatelessWidget {
 }
 
 /// Column head: weekday initial + date; today bold in the accent colour.
+/// A fasting day gets a small dot underneath (F4, decided 2026-12-03).
 Widget _dayHead(BuildContext context, WeekData week, DateTime today, int i) {
   final scheme = Theme.of(context).colorScheme;
   final d = week.days[i];
@@ -226,6 +239,16 @@ Widget _dayHead(BuildContext context, WeekData week, DateTime today, int i) {
     children: [
       Text(kWeekdayInitials[i], style: style),
       Text('${d.day}', style: style),
+      SizedBox(
+        height: 10,
+        child: week.fasting[i]
+            ? Semantics(
+                label: 'Fasting',
+                child: Text('•',
+                    style: TextStyle(color: scheme.tertiary, height: 1)),
+              )
+            : null,
+      ),
     ],
   );
 }

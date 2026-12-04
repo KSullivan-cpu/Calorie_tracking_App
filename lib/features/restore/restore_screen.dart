@@ -169,6 +169,7 @@ class _RestoreScreenState extends State<RestoreScreen> {
       c.targets > 0 ? 'Targets set' : 'No targets',
       if (c.water > 0) '${c.water} water entries',
       if (c.weight > 0) '${c.weight} weight entries',
+      if (c.fasts > 0) '${c.fasts} fasts',
       if (c.supplements > 0) '${c.supplements} supplements',
       if (c.supplementEntries > 0)
         '${c.supplementEntries} supplement entries',

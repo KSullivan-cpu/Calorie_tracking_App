@@ -29,6 +29,7 @@ class Drain {
     'saved_items',
     'water_entries',
     'weight_entries',
+    'fast_periods',
     'tracked_supplements',
     'supplement_entries',
   };
@@ -39,6 +40,7 @@ class Drain {
     'updated_at',
     'deleted_at',
     'entry_timestamp',
+    'end_timestamp', // fast_periods (Slice 4 Stage 6b)
   };
 
   /// drift stores bool as INTEGER 0/1; cloud is boolean.
