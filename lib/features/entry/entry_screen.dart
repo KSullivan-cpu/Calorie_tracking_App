@@ -176,6 +176,7 @@ class _EntryScreenState extends State<EntryScreen> {
   /// Back to the anchor portion + "unit mismatch — adjust" (G4).
   void _revertToAnchor(DraftItem item) {
     item.unit = item.anchorUnit;
+    item.unitRev++; // force the dropdown to redraw with the reverted unit
     item.qtyCtl.text = _fmt(item.anchorQty);
     item.lastQty = item.anchorQty;
     _writeScaled(item, 1);
@@ -242,14 +243,11 @@ class _EntryScreenState extends State<EntryScreen> {
     }
   }
 
-  /// Grams ratio anchor -> (qty, unit) via the card's produce entry or FDC
-  /// match (same precedence as [fillFor]). Null for Saved/Frequent cards
-  /// (no match) or when either side can't be sized without a detail call.
+  /// Grams ratio anchor -> (qty, unit) via the produce reference (any card,
+  /// incl. Saved/Frequent — produce is the sizing authority) or the card's
+  /// FDC match (same precedence as [fillFor]). Null when neither can size
+  /// both sides (Saved/Frequent non-produce cards carry no match).
   double? _gramsBridge(DraftItem item, double qty) {
-    if (item.source == ItemSource.saved ||
-        item.source == ItemSource.frequent) {
-      return null;
-    }
     final pe = produce.match(item.nameCtl.text.trim());
     final idx = item.selectedIndex;
     final m = (idx >= 0 && idx < item.candidates.length)
@@ -935,7 +933,8 @@ class _EntryScreenState extends State<EntryScreen> {
                 child: DropdownButtonFormField<FoodUnit>(
                   // keyed on unit so a saved/cache fill that changes the unit
                   // (no-qty base portion, G4 mismatch) re-renders the field
-                  key: ValueKey('${identityHashCode(item)}-${item.unit.name}'),
+                  key: ValueKey(
+                      '${identityHashCode(item)}-${item.unit.name}-${item.unitRev}'),
                   initialValue: item.unit,
                   decoration: const InputDecoration(
                     labelText: 'Unit',

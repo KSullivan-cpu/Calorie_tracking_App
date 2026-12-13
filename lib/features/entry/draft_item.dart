@@ -82,6 +82,10 @@ class DraftItem {
   double anchorQty = 1;
   FoodUnit anchorUnit = FoodUnit.item;
 
+  /// Bumped when the app resets [unit] itself (G4 revert), so the unit
+  /// dropdown redraws even when the unit value ends up unchanged.
+  int unitRev = 0;
+
   DraftItem({this.unit = FoodUnit.item, this.initiallyExpanded = true})
       : candidates = const [],
         selectedIndex = -1,
