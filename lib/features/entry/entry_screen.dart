@@ -7,6 +7,8 @@ import 'package:calorie_tracking_app/data/daos/lookup_cache_dao.dart'
     show PortionValues;
 import 'package:calorie_tracking_app/data/enums.dart';
 import 'package:calorie_tracking_app/data/lookup/fdc_provider.dart';
+import 'package:calorie_tracking_app/data/lookup/fdc_ranking.dart'
+    show headNounMatch, isMultiWord;
 import 'package:calorie_tracking_app/data/lookup/lookup_provider.dart';
 import 'package:calorie_tracking_app/data/lookup/portion_scaler.dart'
     show resolveGramsFromMatch;
@@ -123,6 +125,41 @@ class _EntryScreenState extends State<EntryScreen> {
     ]);
   }
 
+  // --- Addendum A2 / A3.3: match flags --------------------------------------
+
+  /// Call after any fill. [autoPick] = the app chose the match (parse / 🔍);
+  /// a user change-match clears the dish flag. "Not reported" blanks the
+  /// added-sugar field and keeps it blank through rescales.
+  void _setMatchFlags(DraftItem item, {bool? autoPick}) {
+    final idx = item.selectedIndex;
+    final m = (idx >= 0 && idx < item.candidates.length)
+        ? item.candidates[idx]
+        : null;
+    final name = item.nameCtl.text.trim();
+    if (autoPick != null) {
+      item.dishCheck = autoPick &&
+          m != null &&
+          isMultiWord(name) &&
+          !headNounMatch(m.description, name);
+    }
+    item.sugarNotReported = m != null &&
+        item.source == ItemSource.fdc &&
+        !item.logUnverified &&
+        !m.reportsAddedSugar;
+    if (item.sugarNotReported) {
+      item.sugarCtl.clear();
+      final a = item.anchorValues;
+      if (a != null) a[5] = null; // index 5 = added sugar (valueCtls order)
+    }
+  }
+
+  void _confirmZeroSugar(DraftItem item) => setState(() {
+        item.sugarCtl.text = '0';
+        item.sugarNotReported = false;
+        final a = item.anchorValues;
+        if (a != null) a[5] = 0;
+      });
+
   // --- Addendum A1: anchor-based rescale ---------------------------------
 
   static const _mismatchNote = 'Unit mismatch — adjust';
@@ -180,11 +217,7 @@ class _EntryScreenState extends State<EntryScreen> {
     item.qtyCtl.text = _fmt(item.anchorQty);
     item.lastQty = item.anchorQty;
     _writeScaled(item, 1);
-    item.unitMismatch = true;
-    final s = item.status ?? '';
-    if (!s.contains(_mismatchNote)) {
-      item.status = s.isEmpty ? _mismatchNote : '$s · $_mismatchNote';
-    }
+    item.unitMismatch = true; // A6: shown as a flag line, not in the status
   }
 
   /// Always strip the note — a successful rescale means the card is sized.
@@ -297,6 +330,7 @@ class _EntryScreenState extends State<EntryScreen> {
           fill.veggieCups != null) {
         _applyFill(item, fill);
         if (fill.macros != null) item.source = ItemSource.fdc;
+        _setMatchFlags(item);
         _clearMismatch(item);
       } else {
         _revertToAnchor(item);
@@ -346,11 +380,11 @@ class _EntryScreenState extends State<EntryScreen> {
     item.candidates = const [];
     item.selectedIndex = -1;
     item.valuesEdited = false;
-    final base = source == ItemSource.frequent
+    item.dishCheck = false;
+    item.sugarNotReported = false;
+    item.status = source == ItemSource.frequent
         ? 'Matched from frequent items — tap to check'
         : 'From your library';
-    item.status =
-        item.unitMismatch ? '$base · Unit mismatch — adjust' : base;
   }
 
   PortionValues _valuesOf(DraftItem i) => PortionValues(
@@ -482,6 +516,7 @@ class _EntryScreenState extends State<EntryScreen> {
     // Stage 5a: unreachable cards default to "Log as unverified" (B hybrid).
     item.unreachable = outcome.unreachable;
     item.logUnverified = outcome.unreachable;
+    _setMatchFlags(item, autoPick: true); // A2 dish flag + A3.3
     if (outcome.unreachable) {
       debugPrint('Lookup "$name": FDC unreachable -> unverified default');
       item.status = 'FDC unavailable';
@@ -537,6 +572,7 @@ class _EntryScreenState extends State<EntryScreen> {
       _applyFill(item, fill);
       item.source = fill.macros != null ? ItemSource.fdc : ItemSource.manual;
       item.valuesEdited = false;
+      _setMatchFlags(item, autoPick: false); // user's pick: no dish flag
     });
   }
 
@@ -606,6 +642,24 @@ class _EntryScreenState extends State<EntryScreen> {
     // values zero; they enter the Needs-attention queue at commit (G1a).
     double valOrZero(DraftItem i, TextEditingController c) =>
         i.logUnverified ? 0 : _d(c);
+    // A3.3: block commit while any card's added sugar is "not reported".
+    final missing = valid
+        .where((i) => i.sugarNotReported && !i.logUnverified)
+        .toList();
+    if (missing.isNotEmpty) {
+      setState(() {
+        for (final i in missing) {
+          i.forceOpen = true;
+          i.openRev++;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Added sugar not reported on ${missing.length} '
+            'item${missing.length == 1 ? '' : 's'} — enter a value or '
+            'confirm 0'),
+      ));
+      return;
+    }
     final companions = valid
         .map((i) => FoodEntriesCompanion.insert(
               userId: widget.userId,
@@ -879,16 +933,27 @@ class _EntryScreenState extends State<EntryScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ExpansionTile(
-        key: ValueKey(item),
-        initiallyExpanded: item.initiallyExpanded,
+        key: ValueKey('${identityHashCode(item)}-${item.openRev}'),
+        initiallyExpanded: item.initiallyExpanded || item.forceOpen,
         tilePadding: const EdgeInsets.symmetric(horizontal: 12),
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         title: Text(name.isEmpty ? '(unnamed)' : name,
             maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(summary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall),
+            // A6: flags stack, one line each
+            for (final f in item.flags)
+              Text('⚠ $f',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      )),
+          ],
+        ),
         children: [
           Row(
             children: [
@@ -988,6 +1053,14 @@ class _EntryScreenState extends State<EntryScreen> {
           _pair(item, item.carbsCtl, 'Carbs', 'g', item.fatsCtl, 'Fats', 'g'),
           _pair(item, item.fiberCtl, 'Fiber', 'g', item.sugarCtl,
               'Added sugar', 'g'),
+          if (item.sugarNotReported)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => _confirmZeroSugar(item),
+                child: const Text('Added sugar not reported — Confirm 0'),
+              ),
+            ),
           _pair(item, item.fruitCtl, 'Fruit', 'cups', item.veggieCtl,
               'Veggies', 'cups'),
           // D5: an edited Frequent card offers one-tap promotion (never auto).
@@ -1061,12 +1134,19 @@ class _EntryScreenState extends State<EntryScreen> {
         decoration: InputDecoration(
           labelText: label,
           suffixText: unit,
+          hintText: (c == item.sugarCtl && item.sugarNotReported)
+              ? 'not reported'
+              : null,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
         onChanged: (t) => setState(() {
           item.valuesEdited = true;
           _reanchorAfterEdit(item, item.valueCtls.indexOf(c)); // A1
+          // A3.3: typing an added-sugar value clears "not reported".
+          if (c == item.sugarCtl && t.trim().isNotEmpty) {
+            item.sugarNotReported = false;
+          }
           // B hybrid: typing a value = manual entry -> switch off.
           if (item.logUnverified && t.trim().isNotEmpty) {
             item.logUnverified = false;

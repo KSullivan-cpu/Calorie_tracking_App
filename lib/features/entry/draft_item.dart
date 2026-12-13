@@ -86,6 +86,27 @@ class DraftItem {
   /// dropdown redraws even when the unit value ends up unchanged.
   int unitRev = 0;
 
+  // --- Addendum A2 / A3.3 / A6: card flags ---
+
+  /// A2: multi-word auto-pick whose name starts differently from what was
+  /// typed (e.g. "chicken alfredo" -> "Fettuccine Alfredo with chicken").
+  bool dishCheck = false;
+
+  /// A3.3: FDC match doesn't report added sugar. Blocks commit until a value
+  /// is typed or 0 is confirmed.
+  bool sugarNotReported = false;
+
+  /// Bumped to re-open the card (e.g. commit blocked on this card).
+  int openRev = 0;
+  bool forceOpen = false;
+
+  /// A6: flags stack, one line each. Only "not reported" blocks commit.
+  List<String> get flags => [
+        if (unitMismatch) 'Unit mismatch — adjust',
+        if (dishCheck) 'Dish — check match',
+        if (sugarNotReported) 'Added sugar not reported',
+      ];
+
   DraftItem({this.unit = FoodUnit.item, this.initiallyExpanded = true})
       : candidates = const [],
         selectedIndex = -1,
