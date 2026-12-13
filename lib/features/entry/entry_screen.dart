@@ -8,6 +8,8 @@ import 'package:calorie_tracking_app/data/daos/lookup_cache_dao.dart'
 import 'package:calorie_tracking_app/data/enums.dart';
 import 'package:calorie_tracking_app/data/lookup/fdc_provider.dart';
 import 'package:calorie_tracking_app/data/lookup/lookup_provider.dart';
+import 'package:calorie_tracking_app/data/lookup/portion_scaler.dart'
+    show resolveGramsFromMatch;
 import 'package:calorie_tracking_app/data/sync/drain.dart' show Drain;
 import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
@@ -16,6 +18,7 @@ import 'package:calorie_tracking_app/features/entry/draft_item.dart';
 import 'package:calorie_tracking_app/features/entry/item_resolver.dart';
 import 'package:calorie_tracking_app/features/entry/meal_time.dart';
 import 'package:calorie_tracking_app/features/entry/parser.dart';
+import 'package:calorie_tracking_app/features/entry/rescale.dart';
 import 'package:calorie_tracking_app/features/library/frequent_items_screen.dart';
 import 'package:calorie_tracking_app/features/library/save_to_library.dart';
 import 'package:calorie_tracking_app/features/library/saved_items_list.dart';
@@ -114,13 +117,190 @@ class _EntryScreenState extends State<EntryScreen> {
     if (fill.fruitCups != null) item.fruitCtl.text = _fmt(fill.fruitCups!);
     if (fill.veggieCups != null) item.veggieCtl.text = _fmt(fill.veggieCups!);
     item.status = fill.status;
+    _anchor(item, exact: [
+      m?.calories, m?.proteinG, m?.carbsG, m?.fatsG,
+      m?.fiberG, m?.addedSugarG, fill.fruitCups, fill.veggieCups,
+    ]);
+  }
+
+  // --- Addendum A1: anchor-based rescale ---------------------------------
+
+  static const _mismatchNote = 'Unit mismatch — adjust';
+
+  /// Record the card's scaling anchor at its current qty/unit: exact values
+  /// where known (unrounded fill), else the field's current text.
+  void _anchor(DraftItem item, {List<double?>? exact}) {
+    final ctls = item.valueCtls;
+    item.anchorValues = [
+      for (var i = 0; i < ctls.length; i++)
+        (exact != null ? exact[i] : null) ??
+            double.tryParse(ctls[i].text.trim()),
+    ];
+    item.anchorQty = double.tryParse(item.qtyCtl.text.trim()) ?? 1;
+    item.anchorUnit = item.unit;
+  }
+
+  /// A typed nutrient value joins the anchor at the card's current qty/unit;
+  /// the other fields keep their exact scaled values.
+  void _reanchorAfterEdit(DraftItem item, int edited) {
+    final qty = double.tryParse(item.qtyCtl.text.trim());
+    final a = item.anchorValues;
+    final f = (a == null || qty == null || qty <= 0)
+        ? null
+        : rescaleFactor(
+            anchorQty: item.anchorQty,
+            anchorUnit: item.anchorUnit,
+            qty: qty,
+            unit: item.unit);
+    final ctls = item.valueCtls;
+    item.anchorValues = [
+      for (var i = 0; i < ctls.length; i++)
+        (i != edited && a != null && f != null && a[i] != null)
+            ? a[i]! * f
+            : double.tryParse(ctls[i].text.trim()),
+    ];
+    if (qty != null && qty > 0) item.anchorQty = qty;
+    item.anchorUnit = item.unit;
+  }
+
+  void _writeScaled(DraftItem item, double f) {
+    final a = item.anchorValues;
+    if (a == null) return;
+    final ctls = item.valueCtls;
+    for (var i = 0; i < ctls.length; i++) {
+      final v = a[i];
+      if (v != null) ctls[i].text = _fmt(v * f);
+    }
+  }
+
+  /// Back to the anchor portion + "unit mismatch — adjust" (G4).
+  void _revertToAnchor(DraftItem item) {
+    item.unit = item.anchorUnit;
+    item.qtyCtl.text = _fmt(item.anchorQty);
+    item.lastQty = item.anchorQty;
+    _writeScaled(item, 1);
+    item.unitMismatch = true;
+    final s = item.status ?? '';
+    if (!s.contains(_mismatchNote)) {
+      item.status = s.isEmpty ? _mismatchNote : '$s · $_mismatchNote';
+    }
+  }
+
+  void _clearMismatch(DraftItem item) {
+    if (!item.unitMismatch) return;
+    item.unitMismatch = false;
+    item.status = item.status
+        ?.replaceAll(' · $_mismatchNote', '')
+        .replaceAll(_mismatchNote, '');
+  }
+
+  /// Any qty or unit change rescales the card from its anchor. Same unit or
+  /// g <-> oz scales exactly. A non-convertible unit change re-sizes an
+  /// FDC/produce card from its match; a Saved/Frequent or user-edited card
+  /// (or a failed re-size) reverts to the anchor portion with the G4 flag.
+  void _rescale(DraftItem item) {
+    final qty = double.tryParse(item.qtyCtl.text.trim());
+    if (qty == null || qty <= 0) {
+      setState(() {});
+      return;
+    }
+    item.lastQty = qty;
+    if (item.anchorValues == null) {
+      setState(() {});
+      return;
+    }
+    final f = rescaleFactor(
+        anchorQty: item.anchorQty,
+        anchorUnit: item.anchorUnit,
+        qty: qty,
+        unit: item.unit);
+    if (f != null) {
+      setState(() {
+        _writeScaled(item, f);
+        _clearMismatch(item);
+      });
+      return;
+    }
+    // Bridge through the match's weight (grams per item / cup), so typed
+    // values convert too — e.g. 3 oz -> 1 item = 182 g / 85 g.
+    final bridge = _gramsBridge(item, qty);
+    if (bridge != null) {
+      setState(() {
+        _writeScaled(item, bridge);
+        _clearMismatch(item);
+      });
+      return;
+    }
+    final name = item.nameCtl.text.trim();
+    final fromMatch = item.source == ItemSource.fdc ||
+        (item.source == ItemSource.manual && produce.match(name) != null);
+    if (!item.valuesEdited && fromMatch) {
+      setState(() {});
+      _resize(item, qty);
+    } else {
+      setState(() => _revertToAnchor(item));
+    }
+  }
+
+  /// Grams ratio anchor -> (qty, unit) via the card's produce entry or FDC
+  /// match (same precedence as [fillFor]). Null for Saved/Frequent cards
+  /// (no match) or when either side can't be sized without a detail call.
+  double? _gramsBridge(DraftItem item, double qty) {
+    if (item.source == ItemSource.saved ||
+        item.source == ItemSource.frequent) {
+      return null;
+    }
+    final pe = produce.match(item.nameCtl.text.trim());
+    final idx = item.selectedIndex;
+    final m = (idx >= 0 && idx < item.candidates.length)
+        ? item.candidates[idx]
+        : null;
+    double? grams(double q, FoodUnit u) {
+      if (pe != null) return produce.resolve(pe, q, u).grams;
+      if (m != null) return resolveGramsFromMatch(m, q, u);
+      return null;
+    }
+
+    final from = grams(item.anchorQty, item.anchorUnit);
+    final to = grams(qty, item.unit);
+    if (from == null || to == null || from <= 0) return null;
+    return to / from;
+  }
+
+  /// Re-run portion sizing from the card's match at the new qty/unit.
+  Future<void> _resize(DraftItem item, double qty) async {
+    final unit = item.unit;
+    final idx = item.selectedIndex;
+    final match = (idx >= 0 && idx < item.candidates.length)
+        ? item.candidates[idx]
+        : null;
+    final fill = await fillForWithMeasures(
+      provider: _provider,
+      produceRef: produce,
+      produceEntry: produce.match(item.nameCtl.text.trim()),
+      match: match,
+      qty: qty,
+      unit: unit,
+    );
+    if (!mounted) return;
+    // The user changed qty/unit again while this ran — that call wins.
+    if (item.unit != unit ||
+        double.tryParse(item.qtyCtl.text.trim()) != qty) {
+      return;
+    }
+    setState(() {
+      if (fill.macros != null ||
+          fill.fruitCups != null ||
+          fill.veggieCups != null) {
+        _applyFill(item, fill);
+        _clearMismatch(item);
+      } else {
+        _revertToAnchor(item);
+      }
+    });
   }
 
   // --- Slice 2 Stage 4: saved -> cache -> FDC -> manual (FSD §4) ---------
-
-  static const _gPerOz = 28.349523125;
-  bool _isWeight(FoodUnit u) => u == FoodUnit.g || u == FoodUnit.oz;
-  double _toGrams(double q, FoodUnit u) => u == FoodUnit.oz ? q * _gPerOz : q;
 
   /// Copy + scale a stored portion (saved item or cache row) onto [item]:
   /// total ÷ base qty × parsed qty (Architecture §1 Decision 8). No qty typed
@@ -141,8 +321,8 @@ class _EntryScreenState extends State<EntryScreen> {
       item.qtyCtl.text = _fmt(baseQty);
     } else if (item.unit == baseUnit) {
       factor = parsedQty / baseQty;
-    } else if (_isWeight(item.unit) && _isWeight(baseUnit)) {
-      factor = _toGrams(parsedQty, item.unit) / _toGrams(baseQty, baseUnit);
+    } else if (isWeightUnit(item.unit) && isWeightUnit(baseUnit)) {
+      factor = toGrams(parsedQty, item.unit) / toGrams(baseQty, baseUnit);
     } else {
       item.unit = baseUnit;
       item.qtyCtl.text = _fmt(baseQty);
@@ -156,6 +336,7 @@ class _EntryScreenState extends State<EntryScreen> {
     for (var i = 0; i < ctls.length; i++) {
       ctls[i].text = _fmt(vals[i] * factor);
     }
+    _anchor(item, exact: [for (final x in vals) x * factor]);
     item.lastQty = double.tryParse(item.qtyCtl.text.trim()) ?? 1;
     item.source = source;
     item.candidates = const [];
@@ -355,35 +536,11 @@ class _EntryScreenState extends State<EntryScreen> {
     });
   }
 
-  void _rescaleQty(DraftItem item) {
-    final newQty = double.tryParse(item.qtyCtl.text.trim()) ?? 0;
-    final oldQty = item.lastQty;
-    if (newQty <= 0 || oldQty <= 0 || newQty == oldQty) {
-      if (newQty > 0) item.lastQty = newQty;
-      return;
-    }
-    final ratio = newQty / oldQty;
-    for (final c in [
-      item.calCtl,
-      item.proteinCtl,
-      item.carbsCtl,
-      item.fatsCtl,
-      item.fiberCtl,
-      item.sugarCtl,
-      item.fruitCtl,
-      item.veggieCtl,
-    ]) {
-      final v = double.tryParse(c.text.trim());
-      if (v != null) c.text = _fmt(v * ratio);
-    }
-    item.lastQty = newQty;
-    setState(() {});
-  }
-
   void _clearValues(DraftItem item) {
     for (final c in item.valueCtls) {
       c.clear();
     }
+    item.anchorValues = null; // A1: nothing to scale until values are typed
   }
 
   /// B hybrid: the switch on an unreachable card. On -> values cleared (counts
@@ -768,9 +925,9 @@ class _EntryScreenState extends State<EntryScreen> {
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (_) => setState(() {}),
-                  onEditingComplete: () => _rescaleQty(item),
-                  onSubmitted: (_) => _rescaleQty(item),
+                  // A1: rescale live from the anchor (not only on Done)
+                  onChanged: (_) => _rescale(item),
+                  onSubmitted: (_) => _rescale(item),
                 ),
               ),
               const SizedBox(width: 8),
@@ -789,8 +946,11 @@ class _EntryScreenState extends State<EntryScreen> {
                       .map((u) =>
                           DropdownMenuItem(value: u, child: Text(u.name)))
                       .toList(),
-                  onChanged: (u) =>
-                      setState(() => item.unit = u ?? item.unit),
+                  onChanged: (u) {
+                    if (u == null || u == item.unit) return;
+                    item.unit = u;
+                    _rescale(item); // A1: unit change rescales too
+                  },
                 ),
               ),
             ],
@@ -899,6 +1059,7 @@ class _EntryScreenState extends State<EntryScreen> {
         ),
         onChanged: (t) => setState(() {
           item.valuesEdited = true;
+          _reanchorAfterEdit(item, item.valueCtls.indexOf(c)); // A1
           // B hybrid: typing a value = manual entry -> switch off.
           if (item.logUnverified && t.trim().isNotEmpty) {
             item.logUnverified = false;

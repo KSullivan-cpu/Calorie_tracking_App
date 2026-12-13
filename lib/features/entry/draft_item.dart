@@ -73,6 +73,15 @@ class DraftItem {
   /// `is_verified=false` with zero values (Stage 5b).
   bool logUnverified = false;
 
+  // --- Addendum A1: scaling anchor ---
+
+  /// Exact (unrounded) values in [valueCtls] order, and the qty/unit they
+  /// belong to. Every qty or unit change rescales from here, so edits don't
+  /// drift and g <-> oz converts. Null = nothing to scale (blank / cleared).
+  List<double?>? anchorValues;
+  double anchorQty = 1;
+  FoodUnit anchorUnit = FoodUnit.item;
+
   DraftItem({this.unit = FoodUnit.item, this.initiallyExpanded = true})
       : candidates = const [],
         selectedIndex = -1,
