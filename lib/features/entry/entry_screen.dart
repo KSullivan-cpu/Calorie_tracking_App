@@ -187,8 +187,8 @@ class _EntryScreenState extends State<EntryScreen> {
     }
   }
 
+  /// Always strip the note — a successful rescale means the card is sized.
   void _clearMismatch(DraftItem item) {
-    if (!item.unitMismatch) return;
     item.unitMismatch = false;
     item.status = item.status
         ?.replaceAll(' · $_mismatchNote', '')
@@ -233,7 +233,12 @@ class _EntryScreenState extends State<EntryScreen> {
       return;
     }
     final name = item.nameCtl.text.trim();
+    // A card with a chosen FDC match re-sizes even if the first fill couldn't
+    // size it (e.g. "1 item" of a packaged food -> switch to oz).
+    final hasMatch = item.selectedIndex >= 0 &&
+        item.selectedIndex < item.candidates.length;
     final fromMatch = item.source == ItemSource.fdc ||
+        hasMatch ||
         (item.source == ItemSource.manual && produce.match(name) != null);
     if (!item.valuesEdited && fromMatch) {
       setState(() {});
@@ -291,6 +296,7 @@ class _EntryScreenState extends State<EntryScreen> {
           fill.fruitCups != null ||
           fill.veggieCups != null) {
         _applyFill(item, fill);
+        if (fill.macros != null) item.source = ItemSource.fdc;
         _clearMismatch(item);
       } else {
         _revertToAnchor(item);
@@ -966,7 +972,9 @@ class _EntryScreenState extends State<EntryScreen> {
                     value: i,
                     child: Text(
                       '${item.candidates[i].description}  ·  '
-                      '${item.candidates[i].caloriesPer100g.round()} kcal/100g',
+                      '${item.candidates[i].caloriesPer100g.round()} kcal/100g'
+                      // A3.2 badge: this match reports added sugar
+                      '${item.candidates[i].reportsAddedSugar ? '  ·  added sugar ✓' : ''}',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

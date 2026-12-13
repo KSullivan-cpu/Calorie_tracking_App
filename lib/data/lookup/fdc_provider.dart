@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
+import 'fdc_ranking.dart';
 import 'food_match.dart';
 import 'lookup_provider.dart';
 
@@ -40,18 +41,14 @@ class FdcProvider implements LookupProvider {
 
   // FDC nutrient numbers (stable across data releases).
   static const _nCalories = '208';
+  // Foundation foods often omit 208 and report energy as Atwater kcal instead.
+  static const _nEnergyAtwaterSpecific = '958';
+  static const _nEnergyAtwaterGeneral = '957';
   static const _nProtein = '203';
   static const _nCarbs = '205';
   static const _nFats = '204';
   static const _nFiber = '291';
   static const _nAddedSugar = '539';
-
-  // Description words that signal a processed/non-base variant.
-  static const _processed = [
-    'dried', 'dehydrated', 'chip', 'juice', 'fried', 'sweetened', 'canned',
-    'sauce', 'powder', 'baby food', 'cooked', 'frozen', 'jam', 'jelly',
-    'syrup', 'candied', 'roasted', 'smoked', 'cured', 'breaded',
-  ];
 
   @override
   Future<List<FoodMatch>> search(String query) async {
@@ -87,7 +84,8 @@ class FdcProvider implements LookupProvider {
       final m = _toMatch(e.$2);
       if (seen.add(m.description.toLowerCase().trim())) out.add(m);
     }
-    return out;
+    // Addendum A3.1: prefer a match that reports added sugar (guarded).
+    return applyAddedSugarSwitch(out, q);
   }
 
   @override
@@ -154,58 +152,59 @@ class FdcProvider implements LookupProvider {
     throw lastError ?? Exception('FDC search failed');
   }
 
+  /// Calories per 100 g: nutrient 208, else Atwater specific (958), else
+  /// Atwater general (957). Without the fallback, Foundation foods such as
+  /// "Chicken, breast, boneless, skinless, raw" read as 0 kcal and sink.
+  double _calories(List nutrients) {
+    for (final n in [
+      _nCalories,
+      _nEnergyAtwaterSpecific,
+      _nEnergyAtwaterGeneral,
+    ]) {
+      if (_hasNutrient(nutrients, n)) {
+        final v = _nutrient(nutrients, n);
+        if (v > 0) return v;
+      }
+    }
+    return 0;
+  }
+
+  /// True when FDC reported this nutrient at all (even as 0).
+  bool _hasNutrient(List nutrients, String number) {
+    for (final raw in nutrients) {
+      if (raw is! Map) continue;
+      final numStr = (raw['nutrientNumber'] ?? raw['number'])?.toString();
+      if (numStr == number && (raw['value'] ?? raw['amount']) is num) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   double _nutrient(List nutrients, String number) {
     for (final raw in nutrients) {
       if (raw is! Map) continue;
       final numStr = (raw['nutrientNumber'] ?? raw['number'])?.toString();
       if (numStr == number) {
         final v = raw['value'] ?? raw['amount'];
-        if (v is num) return v.toDouble();
+        // Foundation "carbohydrate, by difference" can come back slightly
+        // negative (e.g. -0.4 for raw chicken) — never show a negative value.
+        if (v is num) return v < 0 ? 0 : v.toDouble();
       }
     }
     return 0;
   }
 
+  /// Scoring lives in fdc_ranking.dart (pure, unit-tested — Addendum A2/A3).
   double _score(Map<String, dynamic> f, String query) {
-    final desc = (f['description'] ?? '').toString().toLowerCase();
     final nutrients = (f['foodNutrients'] as List?) ?? const [];
-    final calories = _nutrient(nutrients, _nCalories);
-
-    double s = 0;
-
-    s += switch ((f['dataType'] ?? '').toString()) {
-      'Foundation' || 'SR Legacy' => 100,
-      'Survey (FNDDS)' => 60,
-      'Branded' => 20,
-      _ => 0,
-    };
-
-    // Usable nutrition is the biggest factor — never auto-pick an empty entry.
-    s += calories > 0 ? 50 : -200;
-
-    if (desc == query) s += 40;
-    if (desc.startsWith(query)) s += 20;
-    if (desc.contains(query)) s += 10;
-    if (desc.contains('raw')) s += 15;
-
-    // Head-noun match: strongly prefer the plain food whose name *is* the query
-    // ("Eggs, Grade A") over a high-data-type compound that merely contains the
-    // word ("Bread, egg"). FDC names whole foods primary-noun-first. S/plural aware.
-    String singular(String w) =>
-        (w.endsWith('s') && !w.endsWith('ss')) ? w.substring(0, w.length - 1) : w;
-    final qHead =
-        singular(query.toLowerCase().trim().split(RegExp(r'\s+')).first);
-    final descTokens =
-        desc.split(RegExp(r'[^a-z]+')).where((t) => t.isNotEmpty);
-    final dHead = descTokens.isEmpty ? '' : singular(descTokens.first);
-    if (dHead.isNotEmpty && dHead == qHead) s += 150;
-
-    for (final w in _processed) {
-      if (desc.contains(w)) s -= 25;
-    }
-
-    s -= desc.length * 0.05; // plainer (shorter) descriptions edge ahead
-    return s;
+    return scoreCandidate(
+      description: (f['description'] ?? '').toString(),
+      dataType: (f['dataType'] ?? '').toString(),
+      caloriesPer100g: _calories(nutrients),
+      reportsAddedSugar: _hasNutrient(nutrients, _nAddedSugar),
+      query: query,
+    );
   }
 
   FoodMatch _toMatch(Map<String, dynamic> f) {
@@ -227,12 +226,13 @@ class FdcProvider implements LookupProvider {
     return FoodMatch(
       description: (f['description'] ?? '').toString(),
       sourceId: f['fdcId']?.toString(),
-      caloriesPer100g: _nutrient(nutrients, _nCalories),
+      caloriesPer100g: _calories(nutrients),
       proteinPer100g: _nutrient(nutrients, _nProtein),
       carbsPer100g: _nutrient(nutrients, _nCarbs),
       fatsPer100g: _nutrient(nutrients, _nFats),
       fiberPer100g: _nutrient(nutrients, _nFiber),
       addedSugarPer100g: _nutrient(nutrients, _nAddedSugar),
+      reportsAddedSugar: _hasNutrient(nutrients, _nAddedSugar),
       measures: measures,
     );
   }

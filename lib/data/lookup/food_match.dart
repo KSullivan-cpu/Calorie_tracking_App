@@ -22,6 +22,10 @@ class FoodMatch {
   final double fiberPer100g;
   final double addedSugarPer100g; // often absent in FDC -> 0
 
+  /// Addendum A3: the source actually reported added sugar (FDC nutrient 539).
+  /// False = absent (stored 0 is *unknown*, not a true zero).
+  final bool reportsAddedSugar;
+
   /// Source household measures, each with a gram weight for one unit.
   final List<HouseholdMeasure> measures;
 
@@ -34,6 +38,7 @@ class FoodMatch {
     this.fatsPer100g = 0,
     this.fiberPer100g = 0,
     this.addedSugarPer100g = 0,
+    this.reportsAddedSugar = false,
     this.measures = const [],
   });
 
@@ -48,6 +53,7 @@ class FoodMatch {
         fatsPer100g: fatsPer100g,
         fiberPer100g: fiberPer100g,
         addedSugarPer100g: addedSugarPer100g,
+        reportsAddedSugar: reportsAddedSugar,
         measures: measures ?? this.measures,
       );
 }
