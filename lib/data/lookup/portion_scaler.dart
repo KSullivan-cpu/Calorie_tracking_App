@@ -47,13 +47,17 @@ double? resolveGramsFromMatch(FoodMatch m, double qty, FoodUnit unit) {
 }
 
 const _cupKeywords = ['cup'];
+
+/// Priority order: whole-item measures first, partial ones (piece, slice)
+/// last. Searched keyword-by-keyword across all measures, so FDC listing
+/// "1 slice" before "1 medium" no longer sizes a kiwi as a slice.
 const _itemKeywords = [
   'each',
   'medium',
-  'large',
-  'small',
   'whole',
   'fruit',
+  'large',
+  'small',
   'piece',
   'slice',
 ];
@@ -80,10 +84,13 @@ double? _defaultItemGrams(String description) {
   return null;
 }
 
+/// First measure matching the highest-priority keyword (keyword order wins
+/// over FDC's measure order).
 double? _firstMeasureGram(FoodMatch m, List<String> keywords) {
-  for (final meas in m.measures) {
-    final d = meas.description.toLowerCase();
-    if (keywords.any(d.contains)) return meas.gramWeight;
+  for (final k in keywords) {
+    for (final meas in m.measures) {
+      if (meas.description.toLowerCase().contains(k)) return meas.gramWeight;
+    }
   }
   // Best-effort fallback: a lone measure is probably the right one.
   if (m.measures.length == 1) return m.measures.first.gramWeight;
