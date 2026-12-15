@@ -2,6 +2,7 @@ import 'package:calorie_tracking_app/data/enums.dart';
 import 'package:calorie_tracking_app/data/lookup/food_match.dart';
 import 'package:calorie_tracking_app/data/lookup/lookup_provider.dart';
 import 'package:calorie_tracking_app/data/lookup/portion_scaler.dart';
+import 'package:calorie_tracking_app/data/produce/category_fallback.dart';
 import 'package:calorie_tracking_app/data/produce/produce_entry.dart';
 import 'package:calorie_tracking_app/data/produce/produce_reference.dart';
 
@@ -70,20 +71,31 @@ class ItemFill {
   final double? fruitCups;
   final double? veggieCups;
   final String status;
+
+  /// A5.3: cups came from the FDC category, not the produce list.
+  final bool cupsEstimated;
   const ItemFill({
     this.macros,
     this.fruitCups,
     this.veggieCups,
     required this.status,
+    this.cupsEstimated = false,
   });
 }
 
 /// Compute an item's fill from a chosen match + produce entry at (qty, unit).
 /// Pure — used both on first resolve (top candidate) and on change-match,
 /// without re-searching. Produce is the sizing authority when it matches.
+///
+/// Addendum A4/A5 cup precedence (no auto [produceEntry]):
+///  - [produceCandidate] (contains-only match): cups only once
+///    [produceConfirmed]; never the category estimate.
+///  - otherwise the match's FDC category -> estimated cups (flagged).
 ItemFill fillFor({
   required ProduceReference produceRef,
   ProduceEntry? produceEntry,
+  ProduceEntry? produceCandidate,
+  bool produceConfirmed = false,
   FoodMatch? match,
   required double qty,
   required FoodUnit unit,
@@ -91,19 +103,34 @@ ItemFill fillFor({
   double? grams;
   double? fruitCups;
   double? veggieCups;
+  var estimated = false;
+
+  void setCups(ProduceClass cls, double cups) {
+    if (cls == ProduceClass.fruit) {
+      fruitCups = cups;
+    } else {
+      veggieCups = cups;
+    }
+  }
 
   if (produceEntry != null) {
     final pr = produceRef.resolve(produceEntry, qty, unit);
     grams = pr.grams;
-    if (pr.cups != null) {
-      if (pr.cls == ProduceClass.fruit) {
-        fruitCups = pr.cups;
-      } else {
-        veggieCups = pr.cups;
-      }
-    }
+    if (pr.cups != null) setCups(pr.cls, pr.cups!);
   } else if (match != null) {
     grams = resolveGramsFromMatch(match, qty, unit);
+    if (produceCandidate != null) {
+      if (produceConfirmed) {
+        final g = grams ?? produceRef.resolve(produceCandidate, qty, unit).grams;
+        if (g != null) setCups(produceCandidate.cls, g / produceCandidate.gramsPerCup);
+      }
+    } else if (grams != null) {
+      final cc = categoryCups(match.foodCategory, match.description);
+      if (cc != null) {
+        setCups(cc.cls, grams / cc.gramsPerCup);
+        estimated = true;
+      }
+    }
   }
 
   final macros = (match != null && grams != null)
@@ -130,6 +157,7 @@ ItemFill fillFor({
     fruitCups: fruitCups,
     veggieCups: veggieCups,
     status: status,
+    cupsEstimated: estimated,
   );
 }
 
@@ -141,6 +169,8 @@ Future<ItemFill> fillForWithMeasures({
   required LookupProvider provider,
   required ProduceReference produceRef,
   ProduceEntry? produceEntry,
+  ProduceEntry? produceCandidate,
+  bool produceConfirmed = false,
   FoodMatch? match,
   required double qty,
   required FoodUnit unit,
@@ -161,6 +191,8 @@ Future<ItemFill> fillForWithMeasures({
   return fillFor(
     produceRef: produceRef,
     produceEntry: produceEntry,
+    produceCandidate: produceCandidate,
+    produceConfirmed: produceConfirmed,
     match: m,
     qty: qty,
     unit: unit,

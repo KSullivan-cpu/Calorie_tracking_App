@@ -12,6 +12,8 @@ import 'package:calorie_tracking_app/data/lookup/fdc_ranking.dart'
 import 'package:calorie_tracking_app/data/lookup/lookup_provider.dart';
 import 'package:calorie_tracking_app/data/lookup/portion_scaler.dart'
     show resolveGramsFromMatch;
+import 'package:calorie_tracking_app/data/produce/produce_entry.dart'
+    show ProduceClass;
 import 'package:calorie_tracking_app/data/sync/drain.dart' show Drain;
 import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
@@ -116,8 +118,11 @@ class _EntryScreenState extends State<EntryScreen> {
       item.fiberCtl.text = _fmt(m.fiberG);
       item.sugarCtl.text = _fmt(m.addedSugarG);
     }
-    if (fill.fruitCups != null) item.fruitCtl.text = _fmt(fill.fruitCups!);
-    if (fill.veggieCups != null) item.veggieCtl.text = _fmt(fill.veggieCups!);
+    // A4/A5: cups follow the fill exactly (a new match can drop an estimate).
+    item.fruitCtl.text = fill.fruitCups != null ? _fmt(fill.fruitCups!) : '';
+    item.veggieCtl.text =
+        fill.veggieCups != null ? _fmt(fill.veggieCups!) : '';
+    item.cupsEstimated = fill.cupsEstimated;
     item.status = fill.status;
     _anchor(item, exact: [
       m?.calories, m?.proteinG, m?.carbsG, m?.fatsG,
@@ -151,6 +156,34 @@ class _EntryScreenState extends State<EntryScreen> {
       final a = item.anchorValues;
       if (a != null) a[5] = null; // index 5 = added sugar (valueCtls order)
     }
+  }
+
+  /// A4: "counts as fruit/veggie? — check" confirmed -> fill cups from the
+  /// card's grams (FDC match, else the produce reference). Other values are
+  /// left as they are.
+  void _confirmProduce(DraftItem item) {
+    final pe = item.produceCandidate;
+    if (pe == null) return;
+    final qty = double.tryParse(item.qtyCtl.text.trim()) ?? 1;
+    final idx = item.selectedIndex;
+    final m = (idx >= 0 && idx < item.candidates.length)
+        ? item.candidates[idx]
+        : null;
+    final grams = (m != null ? resolveGramsFromMatch(m, qty, item.unit) : null) ??
+        produce.resolve(pe, qty, item.unit).grams;
+    if (grams == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Set a cup or weight amount to count it'),
+      ));
+      return;
+    }
+    setState(() {
+      item.produceConfirmed = true;
+      final ctl =
+          pe.cls == ProduceClass.fruit ? item.fruitCtl : item.veggieCtl;
+      ctl.text = _fmt(grams / pe.gramsPerCup);
+      _reanchorAfterEdit(item, item.valueCtls.indexOf(ctl));
+    });
   }
 
   void _confirmZeroSugar(DraftItem item) => setState(() {
@@ -314,6 +347,8 @@ class _EntryScreenState extends State<EntryScreen> {
       provider: _provider,
       produceRef: produce,
       produceEntry: produce.match(item.nameCtl.text.trim()),
+      produceCandidate: item.produceCandidate,
+      produceConfirmed: item.produceConfirmed,
       match: match,
       qty: qty,
       unit: unit,
@@ -382,6 +417,11 @@ class _EntryScreenState extends State<EntryScreen> {
     item.valuesEdited = false;
     item.dishCheck = false;
     item.sugarNotReported = false;
+    // Stored cups are the user's (saved) or a prior commit (cache): no A4/A5
+    // flags.
+    item.produceCandidate = null;
+    item.produceConfirmed = false;
+    item.cupsEstimated = false;
     item.status = source == ItemSource.frequent
         ? 'Matched from frequent items — tap to check'
         : 'From your library';
@@ -478,6 +518,8 @@ class _EntryScreenState extends State<EntryScreen> {
     }
     final qty = double.tryParse(item.qtyCtl.text.trim()) ?? 1;
     final produceEntry = produce.match(name);
+    // A4: contains-only produce word -> confirm before cups count.
+    final produceCandidate = produce.matchCandidate(name);
     // A3: device offline -> skip FDC entirely (instant); online but every
     // attempt threw -> also unreachable. Judged per item.
     final outcome = await Drain.isOnline()
@@ -498,11 +540,14 @@ class _EntryScreenState extends State<EntryScreen> {
     }
     item.candidates = candidates;
     item.selectedIndex = candidates.isNotEmpty ? 0 : -1;
+    item.produceCandidate = produceCandidate;
+    item.produceConfirmed = false;
     final match = candidates.isNotEmpty ? candidates.first : null;
     final fill = await fillForWithMeasures(
       provider: _provider,
       produceRef: produce,
       produceEntry: produceEntry,
+      produceCandidate: produceCandidate,
       match: match,
       qty: qty,
       unit: item.unit,
@@ -563,6 +608,8 @@ class _EntryScreenState extends State<EntryScreen> {
       provider: _provider,
       produceRef: produce,
       produceEntry: produceEntry,
+      produceCandidate: item.produceCandidate,
+      produceConfirmed: item.produceConfirmed,
       match: item.candidates[index],
       qty: qty,
       unit: item.unit,
@@ -1063,6 +1110,17 @@ class _EntryScreenState extends State<EntryScreen> {
             ),
           _pair(item, item.fruitCtl, 'Fruit', 'cups', item.veggieCtl,
               'Veggies', 'cups'),
+          // A4: contains-only produce word — cups count only once confirmed.
+          if (item.needsProduceConfirm)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => _confirmProduce(item),
+                child: Text('Count as '
+                    '${item.produceCandidate!.cls == ProduceClass.fruit ? 'fruit' : 'veggie'}'
+                    ' (${item.produceCandidate!.name})'),
+              ),
+            ),
           // D5: an edited Frequent card offers one-tap promotion (never auto).
           if (item.source == ItemSource.frequent &&
               item.valuesEdited &&
@@ -1146,6 +1204,12 @@ class _EntryScreenState extends State<EntryScreen> {
           // A3.3: typing an added-sugar value clears "not reported".
           if (c == item.sugarCtl && t.trim().isNotEmpty) {
             item.sugarNotReported = false;
+          }
+          // A4/A5: a typed cup value is the user's call — clears the checks.
+          if ((c == item.fruitCtl || c == item.veggieCtl) &&
+              t.trim().isNotEmpty) {
+            item.produceConfirmed = true;
+            item.cupsEstimated = false;
           }
           // B hybrid: typing a value = manual entry -> switch off.
           if (item.logUnverified && t.trim().isNotEmpty) {

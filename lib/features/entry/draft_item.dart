@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/enums.dart';
 import 'package:calorie_tracking_app/data/lookup/food_match.dart';
+import 'package:calorie_tracking_app/data/produce/produce_entry.dart';
 
 /// Where a card's values came from (Slice 2 FSD §3.1). Entry-time display
 /// only — never stored (Architecture §1 Decision 9).
@@ -96,6 +97,14 @@ class DraftItem {
   /// is typed or 0 is confirmed.
   bool sugarNotReported = false;
 
+  /// A4: name contains a produce word but not as an exact / last-word match
+  /// ("orange chicken"). Cups fill only after the user confirms.
+  ProduceEntry? produceCandidate;
+  bool produceConfirmed = false;
+
+  /// A5.3: cups were estimated from the FDC category.
+  bool cupsEstimated = false;
+
   /// Bumped to re-open the card (e.g. commit blocked on this card).
   int openRev = 0;
   bool forceOpen = false;
@@ -104,8 +113,13 @@ class DraftItem {
   List<String> get flags => [
         if (unitMismatch) 'Unit mismatch — adjust',
         if (dishCheck) 'Dish — check match',
+        if (needsProduceConfirm) 'Counts as fruit/veggie? — check',
+        if (cupsEstimated && !logUnverified) 'Estimated cups — check',
         if (sugarNotReported) 'Added sugar not reported',
       ];
+
+  bool get needsProduceConfirm =>
+      produceCandidate != null && !produceConfirmed && !logUnverified;
 
   DraftItem({this.unit = FoodUnit.item, this.initiallyExpanded = true})
       : candidates = const [],

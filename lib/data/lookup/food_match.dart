@@ -29,6 +29,10 @@ class FoodMatch {
   /// Source household measures, each with a gram weight for one unit.
   final List<HouseholdMeasure> measures;
 
+  /// Addendum A5.3: the source's food category (FDC `foodCategory`), used for
+  /// the estimated-cups fallback. Null when the source gives none.
+  final String? foodCategory;
+
   const FoodMatch({
     required this.description,
     this.sourceId,
@@ -40,6 +44,7 @@ class FoodMatch {
     this.addedSugarPer100g = 0,
     this.reportsAddedSugar = false,
     this.measures = const [],
+    this.foodCategory,
   });
 
   /// Returns a copy with [measures] replaced (used to enrich a search-result
@@ -55,6 +60,7 @@ class FoodMatch {
         addedSugarPer100g: addedSugarPer100g,
         reportsAddedSugar: reportsAddedSugar,
         measures: measures ?? this.measures,
+        foodCategory: foodCategory,
       );
 }
 

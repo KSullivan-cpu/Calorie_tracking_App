@@ -223,8 +223,14 @@ class FdcProvider implements LookupProvider {
       }
     }
 
+    // A5.3: search payload carries foodCategory as a string (or, rarely, a
+    // {description} map).
+    final cat = f['foodCategory'];
+    final category = (cat is Map ? cat['description'] : cat)?.toString();
+
     return FoodMatch(
       description: (f['description'] ?? '').toString(),
+      foodCategory: category,
       sourceId: f['fdcId']?.toString(),
       caloriesPer100g: _calories(nutrients),
       proteinPer100g: _nutrient(nutrients, _nProtein),

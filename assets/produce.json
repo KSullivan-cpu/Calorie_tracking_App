@@ -11,7 +11,7 @@
   { "name": "raspberry", "aliases": ["raspberries"], "class": "fruit", "gramsPerCup": 123 },
   { "name": "carrot", "aliases": ["carrots"], "class": "veggie", "cupsPerItem": 0.5, "gramsPerItem": 61 },
   { "name": "tomato", "aliases": ["tomatoes"], "class": "veggie", "cupsPerItem": 1.0, "gramsPerItem": 123 },
-  { "name": "bell pepper", "aliases": ["bell peppers", "pepper", "peppers"], "class": "veggie", "cupsPerItem": 1.0, "gramsPerItem": 119 },
+  { "name": "bell pepper", "aliases": ["bell peppers"], "class": "veggie", "cupsPerItem": 1.0, "gramsPerItem": 119 },
   { "name": "cucumber", "aliases": ["cucumbers"], "class": "veggie", "cupsPerItem": 2.0, "gramsPerItem": 301 },
   { "name": "potato", "aliases": ["potatoes"], "class": "veggie", "cupsPerItem": 1.0, "gramsPerItem": 173 },
   { "name": "onion", "aliases": ["onions"], "class": "veggie", "cupsPerItem": 1.0, "gramsPerItem": 110 },
@@ -19,5 +19,9 @@
   { "name": "spinach", "aliases": [], "class": "veggie", "gramsPerCup": 30 },
   { "name": "kale", "aliases": [], "class": "veggie", "gramsPerCup": 67 },
   { "name": "lettuce", "aliases": ["romaine", "romaine lettuce"], "class": "veggie", "gramsPerCup": 47 },
-  { "name": "green beans", "aliases": ["green bean"], "class": "veggie", "gramsPerCup": 100 }
+  { "name": "green beans", "aliases": ["green bean"], "class": "veggie", "gramsPerCup": 100 },
+  { "name": "collard greens", "aliases": ["collards", "collard"], "class": "veggie", "gramsPerCup": 190 },
+  { "name": "black beans", "aliases": ["black bean"], "class": "veggie", "gramsPerCup": 172 },
+  { "name": "lentils", "aliases": ["lentil"], "class": "veggie", "gramsPerCup": 198 },
+  { "name": "chickpeas", "aliases": ["chickpea", "garbanzo beans", "garbanzo bean"], "class": "veggie", "gramsPerCup": 164 }
 ]
