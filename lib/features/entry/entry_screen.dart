@@ -1076,6 +1076,7 @@ class _EntryScreenState extends State<EntryScreen> {
             const SizedBox(height: 8),
             DropdownButton<int>(
               isExpanded: true,
+              itemHeight: null, // let long match names wrap to 2 lines
               value: item.selectedIndex >= 0 ? item.selectedIndex : null,
               hint: const Text('Change match'),
               items: [
@@ -1087,6 +1088,7 @@ class _EntryScreenState extends State<EntryScreen> {
                       '${item.candidates[i].caloriesPer100g.round()} kcal/100g'
                       // A3.2 badge: this match reports added sugar
                       '${item.candidates[i].reportsAddedSugar ? '  ·  added sugar ✓' : ''}',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
