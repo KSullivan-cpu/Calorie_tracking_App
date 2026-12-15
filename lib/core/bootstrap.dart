@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/app_database.dart';
@@ -23,9 +24,30 @@ bool cloudConfigured = false;
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
   await db.userDao.ensureUser();
+  await _resetLookupCacheIfNeeded();
   produce = await ProduceReference.load();
   _checkFdcKey();
   await _initSupabase();
+}
+
+/// Addendum A7: bump when lookup rules change so cached rows built under the
+/// old rules can't bypass them. 1 = Addendum A (A2–A5).
+const kCacheResetRev = 1;
+const _cacheResetKey = 'lookup_cache_reset_rev';
+
+/// Clears the lookup cache once per [kCacheResetRev] (CG-1 a). Saved items are
+/// a separate table and are never touched. Never blocks launch on failure.
+Future<void> _resetLookupCacheIfNeeded() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final done = prefs.getInt(_cacheResetKey) ?? 0;
+    if (done >= kCacheResetRev) return;
+    final n = await db.lookupCacheDao.clearAll();
+    await prefs.setInt(_cacheResetKey, kCacheResetRev);
+    debugPrint('Cache: cleared $n row(s) (rev $kCacheResetRev)');
+  } catch (e) {
+    debugPrint('WARNING lookup cache reset failed — will retry next launch: $e');
+  }
 }
 
 /// Slice 1 lesson: a missing FDC key fails silently (every lookup returns

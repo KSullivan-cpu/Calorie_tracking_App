@@ -147,6 +147,10 @@ class LookupCacheDao extends DatabaseAccessor<AppDatabase>
     ));
   }
 
+  /// Addendum A7: drop every cache row (all users on this device). Local-only
+  /// table, so nothing to enqueue. Returns rows deleted.
+  Future<int> clearAll() => delete(lookupCacheEntries).go();
+
   /// Keep the top [cacheBound] by (use_count, last_used_at); hard-delete rest.
   Future<void> _evict(String userId) async {
     final n = await customUpdate(
