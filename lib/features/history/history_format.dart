@@ -35,16 +35,20 @@ String compactHeader(HistoryDay h, PerUserTarget? t, DateTime today) {
     final calTarget = t?.calorieTarget;
     parts.add(calTarget == null ? '$cal kcal' : '$cal / $calTarget kcal');
     if (score.scored > 0) {
-      parts.add('${score.met} of ${score.scored} met'
-          '${score.inProgress ? ' so far' : ''}');
+      parts.add(
+        '${score.met} of ${score.scored} met'
+        '${score.inProgress ? ' so far' : ''}',
+      );
     }
   }
   final waterTarget = t?.waterTarget;
   if (h.water.isNotEmpty || (h.input.counted && waterTarget != null)) {
     final w = fmtNum(h.waterTotal);
-    parts.add(waterTarget == null
-        ? '$w oz water'
-        : '$w / ${fmtNum(waterTarget)} oz water');
+    parts.add(
+      waterTarget == null
+          ? '$w oz water'
+          : '$w / ${fmtNum(waterTarget)} oz water',
+    );
   }
   if (h.weight != null) parts.add('${fmtLbs(h.weight!.weight)} lbs');
   if (h.fasting) parts.add('Fasting');
@@ -66,8 +70,7 @@ class TotalLine {
 /// stay-under), then water, supplements, weight. Food lines only on a counted
 /// day. Targeted metrics show "value / target"; carbs and fats are % of
 /// calories, as on Today. Met marks only on completed days (§4.1).
-List<TotalLine> expandedTotals(
-    HistoryDay h, PerUserTarget? t, DateTime today) {
+List<TotalLine> expandedTotals(HistoryDay h, PerUserTarget? t, DateTime today) {
   final lines = <TotalLine>[];
   final score = scoreDay(h.day, h.input, t, today);
   final byLabel = {for (final r in score.rows) r.label: r};
@@ -108,8 +111,9 @@ List<TotalLine> expandedTotals(
     }
   }
   if (h.water.isNotEmpty || byLabel.containsKey('Water')) {
-    lines.add(TotalLine('Water', vt(h.waterTotal, 'oz', 'Water'),
-        metFor('Water')));
+    lines.add(
+      TotalLine('Water', vt(h.waterTotal, 'oz', 'Water'), metFor('Water')),
+    );
   }
   if (h.supplements.isNotEmpty) {
     final counts = <String, int>{};
@@ -118,8 +122,12 @@ List<TotalLine> expandedTotals(
     }
     final names = counts.keys.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    lines.add(TotalLine('Supplements',
-        names.map((n) => counts[n] == 1 ? n : '$n ×${counts[n]}').join(', ')));
+    lines.add(
+      TotalLine(
+        'Supplements',
+        names.map((n) => counts[n] == 1 ? n : '$n ×${counts[n]}').join(', '),
+      ),
+    );
   }
   if (h.weight != null) {
     lines.add(TotalLine('Weight', '${fmtLbs(h.weight!.weight)} lbs'));

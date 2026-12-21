@@ -44,14 +44,14 @@ String monthFastingLine(MonthFasting m) =>
 
 /// Inline picker error text (copy agreed 2026-12-03).
 String fastErrorText(FastRuleError e) => switch (e) {
-      FastRuleError.future => 'That time is in the future',
-      FastRuleError.tooFarBack => 'Pick a time within the last 7 days',
-      FastRuleError.endNotAfterStart => 'End must be after the fast started',
-      FastRuleError.alreadyRunning => 'A fast is already running',
-      FastRuleError.notRunning => 'No fast is running',
-      FastRuleError.cannotResume => "That fast can't be resumed",
-      FastRuleError.overlaps => 'Those times overlap another fast',
-      FastRuleError.startLocked =>
-        "This fast started more than 7 days ago — its start can't move",
-      FastRuleError.endOnRunning => 'This fast is still running — use End',
-    };
+  FastRuleError.future => 'That time is in the future',
+  FastRuleError.tooFarBack => 'Pick a time within the last 7 days',
+  FastRuleError.endNotAfterStart => 'End must be after the fast started',
+  FastRuleError.alreadyRunning => 'A fast is already running',
+  FastRuleError.notRunning => 'No fast is running',
+  FastRuleError.cannotResume => "That fast can't be resumed",
+  FastRuleError.overlaps => 'Those times overlap another fast',
+  FastRuleError.startLocked =>
+    "This fast started more than 7 days ago — its start can't move",
+  FastRuleError.endOnRunning => 'This fast is still running — use End',
+};

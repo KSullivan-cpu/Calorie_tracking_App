@@ -73,7 +73,11 @@ bool fastEditable(DateTime? end, DateTime now) =>
 /// window start is locked; otherwise the new start must be inside the window,
 /// not in the future, and strictly before [upper].
 FastRuleError? checkStartEdit(
-    DateTime oldStart, DateTime newStart, DateTime upper, DateTime now) {
+  DateTime oldStart,
+  DateTime newStart,
+  DateTime upper,
+  DateTime now,
+) {
   if (newStart == oldStart) return null;
   if (oldStart.isBefore(editWindowStart(now))) return FastRuleError.startLocked;
   return checkPickedTime(newStart, now) ??

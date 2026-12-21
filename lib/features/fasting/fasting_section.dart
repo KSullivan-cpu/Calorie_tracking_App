@@ -30,8 +30,9 @@ class FastingSection extends StatefulWidget {
 }
 
 class _FastingSectionState extends State<FastingSection> {
-  late final Stream<FastPeriod?> _running =
-      db.fastPeriodDao.watchRunning(widget.userId);
+  late final Stream<FastPeriod?> _running = db.fastPeriodDao.watchRunning(
+    widget.userId,
+  );
   bool _busy = false;
   Timer? _tick;
 
@@ -40,7 +41,9 @@ class _FastingSectionState extends State<FastingSection> {
     super.initState();
     // Keep the elapsed time on the running line current.
     _tick = Timer.periodic(
-        const Duration(seconds: 30), (_) => mounted ? setState(() {}) : null);
+      const Duration(seconds: 30),
+      (_) => mounted ? setState(() {}) : null,
+    );
   }
 
   @override
@@ -68,8 +71,7 @@ class _FastingSectionState extends State<FastingSection> {
         if (!mounted) return;
         switch (r) {
           case FastStarted(:final undo):
-            widget.confirm(
-                'Fast started', () => db.fastPeriodDao.undo(undo));
+            widget.confirm('Fast started', () => db.fastPeriodDao.undo(undo));
             return;
           case FastOverlapsLast(:final last):
             // LG-3: Yes reopens the last fast; Cancel returns to the picker.
@@ -91,23 +93,22 @@ class _FastingSectionState extends State<FastingSection> {
   }
 
   Future<bool?> _askResume() => showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Overlaps your last fast'),
-          content: const Text(
-              'This overlaps your last fast — resume it instead?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Resume'),
-            ),
-          ],
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Overlaps your last fast'),
+      content: const Text('This overlaps your last fast — resume it instead?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
         ),
-      );
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Resume'),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _end(FastPeriod running) async {
     final start = running.entryTimestamp;
@@ -122,8 +123,10 @@ class _FastingSectionState extends State<FastingSection> {
     try {
       final u = await db.fastPeriodDao.end(widget.userId, t);
       if (!mounted) return;
-      widget.confirm('Fast ended · ${fmtFastDuration(t.difference(start))}',
-          () => db.fastPeriodDao.undo(u));
+      widget.confirm(
+        'Fast ended · ${fmtFastDuration(t.difference(start))}',
+        () => db.fastPeriodDao.undo(u),
+      );
     } on FastRuleException catch (e) {
       widget.notify(fastErrorText(e.error));
     } finally {
@@ -144,8 +147,10 @@ class _FastingSectionState extends State<FastingSection> {
             const SizedBox(height: 24),
             const Divider(height: 1),
             const SizedBox(height: 16),
-            const Text('Fasting',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const Text(
+              'Fasting',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -154,19 +159,21 @@ class _FastingSectionState extends State<FastingSection> {
                     running == null
                         ? 'Not fasting'
                         : fastingSinceLine(
-                            running.entryTimestamp, DateTime.now()),
+                            running.entryTimestamp,
+                            DateTime.now(),
+                          ),
                     style: running == null ? TextStyle(color: muted) : null,
                   ),
                 ),
                 const SizedBox(width: 12),
                 FilledButton(
                   // Not `hasData`: "not fasting" arrives as null data.
-                  onPressed: _busy ||
-                          snap.connectionState == ConnectionState.waiting
+                  onPressed:
+                      _busy || snap.connectionState == ConnectionState.waiting
                       ? null
                       : running == null
-                          ? _start
-                          : () => _end(running),
+                      ? _start
+                      : () => _end(running),
                   child: Text(running == null ? 'Start fast' : 'End fast'),
                 ),
               ],

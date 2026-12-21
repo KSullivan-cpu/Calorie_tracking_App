@@ -59,10 +59,10 @@ class HistoryDay {
   /// H3: food under meal-type headings in MealType order (breakfast, lunch,
   /// snack, dinner); empty meals omitted.
   Map<MealType, List<FoodEntry>> get foodByMeal => {
-        for (final m in MealType.values)
-          if (food.any((e) => e.mealType == m))
-            m: food.where((e) => e.mealType == m).toList(),
-      };
+    for (final m in MealType.values)
+      if (food.any((e) => e.mealType == m))
+        m: food.where((e) => e.mealType == m).toList(),
+  };
 
   double get waterTotal => water.fold(0.0, (a, w) => a + w.amount);
 }
@@ -104,26 +104,31 @@ List<HistoryDay> buildHistoryDays({
   final first = dayOf(from);
   for (var d = dayOf(today); !d.isBefore(first); d = addDays(d, -1)) {
     final w = weightBy[d];
-    out.add(HistoryDay(
-      day: d,
-      input: inputs[d] ?? const DayInput(),
-      food: (foodBy[d] ?? [])
-        ..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp)),
-      water: (waterBy[d] ?? [])
-        ..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp)),
-      supplements: (suppBy[d] ?? [])
-        ..sort((a, b) => byTime(a, b, (e) => e.entry.entryTimestamp)),
-      // One active reading per day; if a stray second exists, show the latest.
-      weight: w == null || w.isEmpty
-          ? null
-          : (w..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp))).last,
-      fasting: fasting.contains(d),
-      fastStarts: [for (final f in fasts) if (dayOf(f.start) == d) f],
-      fastEnds: [
-        for (final f in fasts)
-          if (f.end != null && dayOf(f.end!) == d) f,
-      ],
-    ));
+    out.add(
+      HistoryDay(
+        day: d,
+        input: inputs[d] ?? const DayInput(),
+        food: (foodBy[d] ?? [])
+          ..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp)),
+        water: (waterBy[d] ?? [])
+          ..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp)),
+        supplements: (suppBy[d] ?? [])
+          ..sort((a, b) => byTime(a, b, (e) => e.entry.entryTimestamp)),
+        // One active reading per day; if a stray second exists, show the latest.
+        weight: w == null || w.isEmpty
+            ? null
+            : (w..sort((a, b) => byTime(a, b, (e) => e.entryTimestamp))).last,
+        fasting: fasting.contains(d),
+        fastStarts: [
+          for (final f in fasts)
+            if (dayOf(f.start) == d) f,
+        ],
+        fastEnds: [
+          for (final f in fasts)
+            if (f.end != null && dayOf(f.end!) == d) f,
+        ],
+      ),
+    );
   }
   return out;
 }
@@ -131,9 +136,11 @@ List<HistoryDay> buildHistoryDays({
 /// G7: History length (whole 7-day pages, at least [current]) that reaches
 /// back to [day]. Days after today aren't reachable → [current].
 int historyDaysToReach(DateTime today, DateTime day, int current) {
-  final dayDiff = DateTime.utc(today.year, today.month, today.day)
-      .difference(DateTime.utc(day.year, day.month, day.day))
-      .inDays;
+  final dayDiff = DateTime.utc(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
   if (dayDiff < 0) return current;
   final needed = dayDiff + 1;
   final pages = (needed + kHistoryPageDays - 1) ~/ kHistoryPageDays;

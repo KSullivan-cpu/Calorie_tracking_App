@@ -21,7 +21,9 @@ class _FastingChipState extends State<FastingChip> {
   void initState() {
     super.initState();
     _tick = Timer.periodic(
-        const Duration(seconds: 30), (_) => mounted ? setState(() {}) : null);
+      const Duration(seconds: 30),
+      (_) => mounted ? setState(() {}) : null,
+    );
   }
 
   @override
@@ -32,10 +34,10 @@ class _FastingChipState extends State<FastingChip> {
 
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: Chip(
-          avatar: const Icon(Icons.timer_outlined, size: 18),
-          label: Text(fastingChipText(widget.start, DateTime.now())),
-        ),
-      );
+    alignment: Alignment.centerLeft,
+    child: Chip(
+      avatar: const Icon(Icons.timer_outlined, size: 18),
+      label: Text(fastingChipText(widget.start, DateTime.now())),
+    ),
+  );
 }

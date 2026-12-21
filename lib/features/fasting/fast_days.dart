@@ -21,8 +21,9 @@ class FastSpan {
   DateTime endAt(DateTime now) => end ?? now;
 }
 
-List<FastSpan> spansOf(Iterable<FastPeriod> rows) =>
-    [for (final r in rows) FastSpan(r.entryTimestamp, r.endTimestamp, id: r.id)];
+List<FastSpan> spansOf(Iterable<FastPeriod> rows) => [
+  for (final r in rows) FastSpan(r.entryTimestamp, r.endTimestamp, id: r.id),
+];
 
 /// Local days any part of [start, end) falls inside (F4 tag / shading /
 /// header mark). An end exactly at midnight doesn't touch the next day.
@@ -32,8 +33,7 @@ Set<DateTime> fastDays(Iterable<FastSpan> spans, DateTime now) {
     final end = s.endAt(now);
     if (!end.isAfter(s.start)) continue;
     // Last touched day: the day of the last instant before `end`.
-    final lastDay =
-        end == dayOf(end) ? addDays(dayOf(end), -1) : dayOf(end);
+    final lastDay = end == dayOf(end) ? addDays(dayOf(end), -1) : dayOf(end);
     for (var d = dayOf(s.start); !d.isAfter(lastDay); d = addDays(d, 1)) {
       out.add(d);
     }
@@ -69,7 +69,10 @@ class MonthFasting {
 }
 
 MonthFasting monthFasting(
-    Iterable<FastSpan> spans, DateTime monthStart, DateTime now) {
+  Iterable<FastSpan> spans,
+  DateTime monthStart,
+  DateTime now,
+) {
   final start = DateTime(monthStart.year, monthStart.month, 1);
   final end = DateTime(monthStart.year, monthStart.month + 1, 1);
   bool inMonth(DateTime d) => !d.isBefore(start) && d.isBefore(end);
