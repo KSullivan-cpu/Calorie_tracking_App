@@ -4,6 +4,8 @@ import '../columns.dart' show genUuidV7;
 import '../enums.dart';
 import '../sync/outbox.dart';
 import '../tables.dart';
+import '../../features/editing/edit_window.dart';
+import 'entry_undo.dart';
 
 part 'weight_entry_dao.g.dart';
 
@@ -24,6 +26,14 @@ class WeightLogResult {
     this.previousWeight,
     this.previousTimestamp,
   });
+}
+
+/// Slice 5 CG-1: moving a reading onto a day that already has one is
+/// blocked (one reading per day, W3).
+class WeightDayTakenException implements Exception {
+  const WeightDayTakenException();
+  @override
+  String toString() => 'WeightDayTakenException';
 }
 
 /// Weight entries (Slice 4 FSD §3.2, §5, §6.1). Weight is **lbs**.
@@ -110,6 +120,85 @@ class WeightEntryDao extends DatabaseAccessor<AppDatabase>
         await enqueue(
             attachedDatabase, 'weight_entries', r.id, SyncOperation.update);
       });
+
+  /// Slice 5 weight edit (FSD §3.5): value and / or time. Window: the
+  /// reading's current time must be inside it, and a new time inside it and
+  /// not in the future (E8–E10). A new time on a different day that already
+  /// has a reading is blocked (CG-1, W3). Returns the Undo snapshot.
+  Future<EntryUndo<WeightEntry>> editEntry(
+    String id, {
+    double? lbs,
+    DateTime? newTime,
+  }) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now) ??
+            (newTime != null ? checkNewTime(newTime, now) : null);
+        if (err != null) throw EditWindowException(err);
+        if (newTime != null) {
+          final dayStart = _dayStart(newTime);
+          final other = await (select(weightEntries)
+                ..where((w) =>
+                    w.userId.equals(prior.userId) &
+                    w.deletedAt.isNull() &
+                    w.id.equals(id).not() &
+                    w.entryTimestamp.isBiggerOrEqualValue(dayStart) &
+                    w.entryTimestamp.isSmallerThanValue(
+                        dayStart.add(const Duration(days: 1))))
+                ..limit(1))
+              .getSingleOrNull();
+          if (other != null) throw const WeightDayTakenException();
+        }
+        await (update(weightEntries)..where((w) => w.id.equals(id))).write(
+          WeightEntriesCompanion(
+            weight: lbs != null ? Value(lbs) : const Value.absent(),
+            entryTimestamp:
+                newTime != null ? Value(newTime) : const Value.absent(),
+            updatedAt: Value(now),
+            version: Value(prior.version + 1),
+          ),
+        );
+        await enqueue(
+            attachedDatabase, 'weight_entries', id, SyncOperation.update);
+        return EntryUndo('weight_entries', id, prior);
+      });
+
+  /// Slice 5 delete (FSD §3.7): soft delete + outbox, inside the window.
+  Future<EntryUndo<WeightEntry>> softDelete(String id) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now);
+        if (err != null) throw EditWindowException(err);
+        await (update(weightEntries)..where((w) => w.id.equals(id))).write(
+          WeightEntriesCompanion(
+            deletedAt: Value(now),
+            updatedAt: Value(now),
+            version: Value(prior.version + 1),
+          ),
+        );
+        await enqueue(
+            attachedDatabase, 'weight_entries', id, SyncOperation.update);
+        return EntryUndo('weight_entries', id, prior);
+      });
+
+  /// Undo for [editEntry] / [softDelete] (shared pattern, entry_undo.dart).
+  Future<void> restore(EntryUndo<WeightEntry> u) => restoreSnapshot(
+        attachedDatabase,
+        weightEntries,
+        u,
+        (p, version, now) =>
+            p.copyWith(version: version, updatedAt: now).toCompanion(false),
+      );
+
+  Future<WeightEntry> _liveRow(String id) async {
+    final row = await (select(weightEntries)
+          ..where((w) => w.id.equals(id) & w.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (row == null) throw StateError('weight entry $id not found or deleted');
+    return row;
+  }
 
   /// All active readings, oldest first. Volume stays small (a few a week),
   /// so the tile, chart and quick-log header all derive from this one list.

@@ -4,6 +4,8 @@ import '../columns.dart' show genUuidV7;
 import '../enums.dart';
 import '../sync/outbox.dart';
 import '../tables.dart';
+import '../../features/editing/edit_window.dart';
+import 'entry_undo.dart';
 
 part 'supplement_entry_dao.g.dart';
 
@@ -78,6 +80,64 @@ class SupplementEntryDao extends DatabaseAccessor<AppDatabase>
               SyncOperation.update);
         }
       });
+
+  /// Slice 5 supplement edit (FSD §3.5): time only — a wrong supplement is
+  /// delete + re-add. Window: the entry's current time must be inside it and
+  /// the new time inside it and not in the future (E8–E10). A move across
+  /// midnight changes both days' counts at read time (§4). Returns the Undo
+  /// snapshot.
+  Future<EntryUndo<SupplementEntry>> editTime(String id, DateTime newTime) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now) ??
+            checkNewTime(newTime, now);
+        if (err != null) throw EditWindowException(err);
+        await (update(supplementEntries)..where((e) => e.id.equals(id)))
+            .write(SupplementEntriesCompanion(
+          entryTimestamp: Value(newTime),
+          updatedAt: Value(now),
+          version: Value(prior.version + 1),
+        ));
+        await enqueue(
+            attachedDatabase, 'supplement_entries', id, SyncOperation.update);
+        return EntryUndo('supplement_entries', id, prior);
+      });
+
+  /// Slice 5 delete (FSD §3.7): soft delete + outbox, inside the window.
+  Future<EntryUndo<SupplementEntry>> softDelete(String id) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now);
+        if (err != null) throw EditWindowException(err);
+        await (update(supplementEntries)..where((e) => e.id.equals(id)))
+            .write(SupplementEntriesCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          version: Value(prior.version + 1),
+        ));
+        await enqueue(
+            attachedDatabase, 'supplement_entries', id, SyncOperation.update);
+        return EntryUndo('supplement_entries', id, prior);
+      });
+
+  /// Undo for [editTime] / [softDelete] (shared pattern, entry_undo.dart).
+  Future<void> restore(EntryUndo<SupplementEntry> u) => restoreSnapshot(
+        attachedDatabase,
+        supplementEntries,
+        u,
+        (p, version, now) =>
+            p.copyWith(version: version, updatedAt: now).toCompanion(false),
+      );
+
+  Future<SupplementEntry> _liveRow(String id) async {
+    final row = await (select(supplementEntries)
+          ..where((e) => e.id.equals(id) & e.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (row == null) throw StateError('supplement entry $id not found or deleted');
+    return row;
+  }
 
   /// Active supplements A–Z, each with its count for the local-midnight day
   /// bucket (soft-deleted entries excluded). One source for the quick-log

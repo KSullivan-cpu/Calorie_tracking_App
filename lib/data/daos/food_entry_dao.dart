@@ -4,6 +4,8 @@ import '../columns.dart' show genUuidV7;
 import '../enums.dart';
 import '../sync/outbox.dart';
 import '../tables.dart';
+import '../../features/editing/edit_window.dart';
+import 'entry_undo.dart';
 
 part 'food_entry_dao.g.dart';
 
@@ -45,6 +47,70 @@ class FoodEntryDao extends DatabaseAccessor<AppDatabase> with _$FoodEntryDaoMixi
         await enqueue(
             attachedDatabase, 'food_entries', entry.id, SyncOperation.update);
       });
+
+  /// Slice 5 food edit (FSD §3.4, §5, §6). Updates the row in place from
+  /// [values] (the review card's fields). Window: the entry's current time
+  /// must be inside it, and a changed time must be inside it and not in the
+  /// future (E8–E10). Saving an edit verifies the entry (CG-2). Returns the
+  /// Undo snapshot. Cache / library side effects stay with the caller (step 4).
+  Future<EntryUndo<FoodEntry>> editEntry(
+    String id,
+    FoodEntriesCompanion values,
+  ) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now) ??
+            (values.entryTimestamp.present
+                ? checkNewTime(values.entryTimestamp.value, now)
+                : null);
+        if (err != null) throw EditWindowException(err);
+        await (update(foodEntries)..where((e) => e.id.equals(id)))
+            .write(values.copyWith(
+          id: const Value.absent(),
+          userId: const Value.absent(),
+          createdAt: const Value.absent(),
+          deletedAt: const Value.absent(),
+          isVerified: const Value(true),
+          updatedAt: Value(now),
+          version: Value(prior.version + 1),
+        ));
+        await enqueue(attachedDatabase, 'food_entries', id, SyncOperation.update);
+        return EntryUndo('food_entries', id, prior);
+      });
+
+  /// Slice 5 delete (FSD §3.7): soft delete + outbox, inside the window.
+  Future<EntryUndo<FoodEntry>> softDelete(String id) => transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now);
+        if (err != null) throw EditWindowException(err);
+        await (update(foodEntries)..where((e) => e.id.equals(id)))
+            .write(FoodEntriesCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          version: Value(prior.version + 1),
+        ));
+        await enqueue(attachedDatabase, 'food_entries', id, SyncOperation.update);
+        return EntryUndo('food_entries', id, prior);
+      });
+
+  /// Undo for [editEntry] / [softDelete] (shared pattern, entry_undo.dart).
+  Future<void> restore(EntryUndo<FoodEntry> u) => restoreSnapshot(
+        attachedDatabase,
+        foodEntries,
+        u,
+        (p, version, now) =>
+            p.copyWith(version: version, updatedAt: now).toCompanion(false),
+      );
+
+  Future<FoodEntry> _liveRow(String id) async {
+    final row = await (select(foodEntries)
+          ..where((e) => e.id.equals(id) & e.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (row == null) throw StateError('food entry $id not found or deleted');
+    return row;
+  }
 
   /// Live unverified (soft-committed) entries, oldest first — the
   /// Needs-attention queue's item type 1 (Slice 2 FSD §3.4; Stage 5c).

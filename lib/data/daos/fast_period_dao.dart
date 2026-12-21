@@ -4,6 +4,8 @@ import '../columns.dart' show genUuidV7;
 import '../enums.dart';
 import '../sync/outbox.dart';
 import '../tables.dart';
+import '../../features/editing/edit_window.dart';
+import 'entry_undo.dart';
 import '../../features/fasting/fast_rules.dart';
 
 part 'fast_period_dao.g.dart';
@@ -98,7 +100,7 @@ class FastPeriodDao extends DatabaseAccessor<AppDatabase>
 
   // ----------------------------------------------------------------- writes
 
-  /// Start a fast at [at] (default-now picker, ≤ 48 h back).
+  /// Start a fast at [at] (default-now picker, inside the editable window — Slice 5 XR-2).
   Future<FastStartResult> start(String userId, DateTime picked) =>
       transaction(() async {
         final at = _sec(picked);
@@ -135,7 +137,7 @@ class FastPeriodDao extends DatabaseAccessor<AppDatabase>
             previousEnd: last.endTimestamp);
       });
 
-  /// End the running fast at [at] (> start, ≤ now, ≤ 48 h back).
+  /// End the running fast at [at] (> start, ≤ now, inside the editable window).
   Future<FastUndo> end(String userId, DateTime picked) =>
       transaction(() async {
         final at = _sec(picked);
@@ -173,6 +175,100 @@ class FastPeriodDao extends DatabaseAccessor<AppDatabase>
             await _write(row, Value(u.previousEnd));
         }
       });
+
+  /// Slice 5 fast edit (FSD §3.6): start and / or end. Editable while
+  /// running or when its end is inside the window. Start follows IC-2
+  /// ([checkStartEdit]); a new end must be after the start, not future and
+  /// inside the window; a running fast's end can't be set here (use [end]).
+  /// The new span must not overlap another fast (F2–F3, XR-1). Returns the
+  /// Undo snapshot.
+  Future<EntryUndo<FastPeriod>> editFast(
+    String id, {
+    DateTime? start,
+    DateTime? end,
+  }) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        if (!fastEditable(prior.endTimestamp, now)) {
+          throw const EditWindowException(EditWindowError.outsideWindow);
+        }
+        if (end != null && prior.endTimestamp == null) {
+          throw const FastRuleException(FastRuleError.endOnRunning);
+        }
+        final newStart = start != null ? _sec(start) : prior.entryTimestamp;
+        final newEnd = end != null ? _sec(end) : prior.endTimestamp;
+
+        final err = checkStartEdit(
+                prior.entryTimestamp, newStart, newEnd ?? now, now) ??
+            (end != null ? checkEnd(newEnd!, newStart, now) : null);
+        if (err != null) throw FastRuleException(err);
+
+        // Overlap with any other active fast: other.start < newEnd (running
+        // = open-ended) AND (other running OR other.end > newStart).
+        final clash = await (select(fastPeriods)
+              ..where((f) {
+                var c = f.userId.equals(prior.userId) &
+                    f.deletedAt.isNull() &
+                    f.id.equals(id).not() &
+                    (f.endTimestamp.isNull() |
+                        f.endTimestamp.isBiggerThanValue(newStart));
+                if (newEnd != null) {
+                  c = c & f.entryTimestamp.isSmallerThanValue(newEnd);
+                }
+                return c;
+              })
+              ..limit(1))
+            .getSingleOrNull();
+        if (clash != null) {
+          throw const FastRuleException(FastRuleError.overlaps);
+        }
+
+        await (update(fastPeriods)..where((f) => f.id.equals(id)))
+            .write(FastPeriodsCompanion(
+          entryTimestamp: Value(newStart),
+          endTimestamp: Value(newEnd),
+          updatedAt: Value(now),
+          version: Value(prior.version + 1),
+        ));
+        await enqueue(attachedDatabase, _table, id, SyncOperation.update);
+        return EntryUndo(_table, id, prior);
+      });
+
+  /// Slice 5 delete (FSD §3.7): soft delete + outbox; same editable rule.
+  Future<EntryUndo<FastPeriod>> softDelete(String id) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        if (!fastEditable(prior.endTimestamp, now)) {
+          throw const EditWindowException(EditWindowError.outsideWindow);
+        }
+        await (update(fastPeriods)..where((f) => f.id.equals(id)))
+            .write(FastPeriodsCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          version: Value(prior.version + 1),
+        ));
+        await enqueue(attachedDatabase, _table, id, SyncOperation.update);
+        return EntryUndo(_table, id, prior);
+      });
+
+  /// Undo for [editFast] / [softDelete] (shared pattern, entry_undo.dart).
+  Future<void> restore(EntryUndo<FastPeriod> u) => restoreSnapshot(
+        attachedDatabase,
+        fastPeriods,
+        u,
+        (p, version, now) =>
+            p.copyWith(version: version, updatedAt: now).toCompanion(false),
+      );
+
+  Future<FastPeriod> _liveRow(String id) async {
+    final row = await (select(fastPeriods)
+          ..where((f) => f.id.equals(id) & f.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (row == null) throw StateError('fast $id not found or deleted');
+    return row;
+  }
 
   /// Set end_timestamp, bump updated_at / version, enqueue.
   Future<void> _write(FastPeriod row, Value<DateTime?> end) async {

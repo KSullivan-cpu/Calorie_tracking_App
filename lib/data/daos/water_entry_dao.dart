@@ -4,6 +4,8 @@ import '../columns.dart' show genUuidV7;
 import '../enums.dart';
 import '../sync/outbox.dart';
 import '../tables.dart';
+import '../../features/editing/edit_window.dart';
+import 'entry_undo.dart';
 
 part 'water_entry_dao.g.dart';
 
@@ -51,6 +53,61 @@ class WaterEntryDao extends DatabaseAccessor<AppDatabase>
               attachedDatabase, 'water_entries', id, SyncOperation.update);
         }
       });
+
+  /// Slice 5 water edit (FSD §3.5): amount only — water has no time option
+  /// (E5). The > 100 oz guard stays a UI confirmation, as on add (decided
+  /// 2026-12-21). Window: the entry must be inside it (E8). Returns the
+  /// Undo snapshot.
+  Future<EntryUndo<WaterEntry>> editAmount(String id, double amountOz) =>
+      transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now);
+        if (err != null) throw EditWindowException(err);
+        await (update(waterEntries)..where((w) => w.id.equals(id))).write(
+          WaterEntriesCompanion(
+            amount: Value(amountOz),
+            updatedAt: Value(now),
+            version: Value(prior.version + 1),
+          ),
+        );
+        await enqueue(attachedDatabase, 'water_entries', id, SyncOperation.update);
+        return EntryUndo('water_entries', id, prior);
+      });
+
+  /// Slice 5 delete (FSD §3.7): soft delete + outbox, inside the window.
+  Future<EntryUndo<WaterEntry>> softDelete(String id) => transaction(() async {
+        final now = DateTime.now();
+        final prior = await _liveRow(id);
+        final err = checkEditable(prior.entryTimestamp, now);
+        if (err != null) throw EditWindowException(err);
+        await (update(waterEntries)..where((w) => w.id.equals(id))).write(
+          WaterEntriesCompanion(
+            deletedAt: Value(now),
+            updatedAt: Value(now),
+            version: Value(prior.version + 1),
+          ),
+        );
+        await enqueue(attachedDatabase, 'water_entries', id, SyncOperation.update);
+        return EntryUndo('water_entries', id, prior);
+      });
+
+  /// Undo for [editAmount] / [softDelete] (shared pattern, entry_undo.dart).
+  Future<void> restore(EntryUndo<WaterEntry> u) => restoreSnapshot(
+        attachedDatabase,
+        waterEntries,
+        u,
+        (p, version, now) =>
+            p.copyWith(version: version, updatedAt: now).toCompanion(false),
+      );
+
+  Future<WaterEntry> _liveRow(String id) async {
+    final row = await (select(waterEntries)
+          ..where((w) => w.id.equals(id) & w.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (row == null) throw StateError('water entry $id not found or deleted');
+    return row;
+  }
 
   /// Live total (oz) for a local-midnight day bucket; soft-deleted excluded.
   Stream<double> watchDayTotal(String userId, DateTime dayStart) {

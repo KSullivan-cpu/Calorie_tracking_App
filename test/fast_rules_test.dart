@@ -5,18 +5,16 @@ void main() {
   final now = DateTime(2026, 12, 3, 17, 0);
 
   group('checkPickedTime', () {
-    test('now and 48 h back are allowed', () {
+    test('now and the window start are allowed (Slice 5 XR-2)', () {
       expect(checkPickedTime(now, now), isNull);
-      expect(checkPickedTime(now.subtract(kFastBackEdit), now), isNull);
+      expect(checkPickedTime(DateTime(2026, 11, 27), now), isNull);
     });
     test('future refused', () {
       expect(checkPickedTime(now.add(const Duration(minutes: 1)), now),
           FastRuleError.future);
     });
-    test('more than 48 h back refused', () {
-      expect(
-          checkPickedTime(
-              now.subtract(kFastBackEdit + const Duration(minutes: 1)), now),
+    test('before the window start refused', () {
+      expect(checkPickedTime(DateTime(2026, 11, 26, 23, 59), now),
           FastRuleError.tooFarBack);
     });
   });
@@ -54,6 +52,43 @@ void main() {
     test('start after the last end is a new fast', () {
       expect(overlapsLast(lastEnd.add(const Duration(minutes: 1)), lastEnd),
           isFalse);
+    });
+  });
+
+  group('fastEditable (Slice 5 §3.6)', () {
+    test('running is always editable', () {
+      expect(fastEditable(null, now), isTrue);
+    });
+    test('end inside the window is editable', () {
+      expect(fastEditable(DateTime(2026, 11, 27, 6), now), isTrue);
+    });
+    test('end before the window is not', () {
+      expect(fastEditable(DateTime(2026, 11, 26, 23), now), isFalse);
+    });
+  });
+
+  group('checkStartEdit (IC-2)', () {
+    final end = DateTime(2026, 12, 2, 8, 0);
+    final start = DateTime(2026, 12, 1, 20, 0);
+    test('unchanged start passes, even if locked', () {
+      final old = DateTime(2026, 11, 25, 20);
+      expect(checkStartEdit(old, old, end, now), isNull);
+    });
+    test('start inside the window may move earlier', () {
+      expect(checkStartEdit(start, DateTime(2026, 11, 28), end, now), isNull);
+    });
+    test('start before the window start is locked', () {
+      final old = DateTime(2026, 11, 25, 20);
+      expect(checkStartEdit(old, DateTime(2026, 11, 28), end, now),
+          FastRuleError.startLocked);
+    });
+    test('may not move before the window start', () {
+      expect(checkStartEdit(start, DateTime(2026, 11, 26, 12), end, now),
+          FastRuleError.tooFarBack);
+    });
+    test('may not reach or pass the end', () {
+      expect(checkStartEdit(start, end, end, now),
+          FastRuleError.endNotAfterStart);
     });
   });
 }
