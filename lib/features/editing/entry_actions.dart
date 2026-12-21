@@ -152,37 +152,12 @@ Future<void> deleteFast(BuildContext context, FastSpan f) async {
 
 /// Water: amount only (E5). > 100 oz asks first, as on add (Slice 3 D4).
 Future<void> editWater(BuildContext context, WaterEntry w) async {
-  final ctrl = TextEditingController(text: _num(w.amount));
-  final oz = await showDialog<double>(
+  final oz = (await showDialog<(double, DateTime?)>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final v = double.tryParse(ctrl.text.trim());
-        final valid = v != null && v > 0;
-        return AlertDialog(
-          title: const Text('Edit water'),
-          content: TextField(
-            controller: ctrl,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(suffixText: 'oz'),
-            onChanged: (_) => setState(() {}),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: valid ? () => Navigator.pop(ctx, v) : null,
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-  ctrl.dispose();
+    builder: (_) => _AmountDialog(
+        title: 'Edit water', suffix: 'oz', initial: _num(w.amount)),
+  ))
+      ?.$1;
   if (oz == null || oz == w.amount || !context.mounted) return;
   if (oz > kLargeWaterOz) {
     final ok = await showDialog<bool>(
@@ -192,24 +167,18 @@ Future<void> editWater(BuildContext context, WaterEntry w) async {
         content: Text('Save ${_num(oz)} oz of water?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save')),
         ],
       ),
     );
     if (ok != true || !context.mounted) return;
   }
-  await _run(
-    context,
-    () => db.waterEntryDao.editAmount(w.id, oz),
-    'Water changed to ${_num(oz)} oz',
-    db.waterEntryDao.restore,
-  );
+  await _run(context, () => db.waterEntryDao.editAmount(w.id, oz),
+      'Water changed to ${_num(oz)} oz', db.waterEntryDao.restore);
 }
 
 /// Supplement: time only (wrong supplement = delete + re-add).
@@ -240,82 +209,113 @@ Future<void> editSupplementTime(
 /// Weight: value and / or time. A move onto a day with a reading is blocked
 /// by the DAO (CG-1) and shown as a message.
 Future<void> editWeight(BuildContext context, WeightEntry w) async {
-  final ctrl = TextEditingController(text: fmtLbs(w.weight));
-  var time = w.entryTimestamp;
-  final saved = await showDialog<bool>(
+  final r = await showDialog<(double, DateTime?)>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final v = double.tryParse(ctrl.text.trim());
-        final valid = v != null && v > 0;
-        return AlertDialog(
-          title: const Text('Edit weight'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(suffixText: 'lbs'),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Text(fmtDayClock(time)),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () async {
-                      final t = await pickEntryTime(
-                        ctx,
-                        title: 'Weighed at',
-                        confirmLabel: 'OK',
-                        initial: time,
-                        validate: (t, now) {
-                          final e = checkNewTime(t, now);
-                          return e == null ? null : editWindowErrorText(e);
-                        },
-                      );
-                      if (t != null) setState(() => time = t);
-                    },
-                    child: const Text('Change time'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: valid ? () => Navigator.pop(ctx, true) : null,
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
-    ),
+    builder: (_) => _AmountDialog(
+        title: 'Edit weight',
+        suffix: 'lbs',
+        initial: fmtLbs(w.weight),
+        time: w.entryTimestamp),
   );
-  final lbs = double.tryParse(ctrl.text.trim());
-  ctrl.dispose();
-  if (saved != true || lbs == null || !context.mounted) return;
+  if (r == null || !context.mounted) return;
+  final lbs = r.$1;
+  final time = r.$2 ?? w.entryTimestamp;
   final timeChanged = time != w.entryTimestamp;
   if (lbs == w.weight && !timeChanged) return;
   await _run(
-    context,
-    () => db.weightEntryDao.editEntry(
-      w.id,
-      lbs: lbs == w.weight ? null : lbs,
-      newTime: timeChanged ? time : null,
-    ),
-    'Weight updated',
-    db.weightEntryDao.restore,
-  );
+      context,
+      () => db.weightEntryDao.editEntry(w.id,
+          lbs: lbs == w.weight ? null : lbs,
+          newTime: timeChanged ? time : null),
+      'Weight updated',
+      db.weightEntryDao.restore);
+}
+
+/// Amount entry dialog for water / weight. Owns its TextEditingController
+/// so it is disposed with the dialog, after the close animation (a
+/// controller disposed by the caller while the dialog was still animating
+/// out crashed on the phone, 2026-12-21). With [time], also shows the time
+/// and a Change time button (weight). Pops (amount, time) on Save.
+class _AmountDialog extends StatefulWidget {
+  final String title;
+  final String suffix;
+  final String initial;
+  final DateTime? time;
+  const _AmountDialog(
+      {required this.title,
+      required this.suffix,
+      required this.initial,
+      this.time});
+
+  @override
+  State<_AmountDialog> createState() => _AmountDialogState();
+}
+
+class _AmountDialogState extends State<_AmountDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initial);
+  late DateTime? _time = widget.time;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = double.tryParse(_ctrl.text.trim());
+    final valid = v != null && v > 0;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(suffixText: widget.suffix),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (_time != null) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              Text(fmtDayClock(_time!)),
+              const Spacer(),
+              TextButton(
+                onPressed: () async {
+                  final t = await pickEntryTime(
+                    context,
+                    title: 'Weighed at',
+                    confirmLabel: 'OK',
+                    initial: _time,
+                    validate: (t, now) {
+                      final e = checkNewTime(t, now);
+                      return e == null ? null : editWindowErrorText(e);
+                    },
+                  );
+                  if (t != null && mounted) setState(() => _time = t);
+                },
+                child: const Text('Change time'),
+              ),
+            ]),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
+        FilledButton(
+          onPressed: valid
+              ? () => Navigator.pop(context, (v!, _time))
+              : null,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
 }
 
 /// Fast start (IC-2 rule, live in the picker; overlap checked on save).
