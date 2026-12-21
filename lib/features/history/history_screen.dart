@@ -11,7 +11,8 @@ import 'package:calorie_tracking_app/features/history/history_format.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 
 /// Slice 4 FSD §3.5 — History tab. Continuous scroll, most-recent-first,
-/// last 7 days; "Load 7 more days" extends the range (H1). Read-only.
+/// last 7 days; "Load 7 more days" extends the range (H1). Slice 5: rows
+/// inside the editable window expand to Edit / Delete (history_entries).
 /// Stage 4b compact headers · 4c expand · 4d entries · 4e markers.
 class HistoryScreen extends StatefulWidget {
   final String userId;
@@ -46,8 +47,8 @@ class _HistoryScreenState extends State<HistoryScreen>
   late Stream<List<SupplementTaking>> _supps;
   late Stream<List<WeightEntry>> _weights;
   late Stream<List<FastPeriod>> _fasts;
-  late final Stream<PerUserTarget?> _targets =
-      db.perUserTargetsDao.watchTargets(widget.userId);
+  late final Stream<PerUserTarget?> _targets = db.perUserTargetsDao
+      .watchTargets(widget.userId);
 
   /// H5 cloud-off marker: ids still in the outbox (decided 2026-12-01).
   late final Stream<Set<String>> _pending = watchPendingEntityIds(db);
@@ -113,12 +114,16 @@ class _HistoryScreenState extends State<HistoryScreen>
       if (!mounted) return;
       final ctx = _dayKeys[day]?.currentContext;
       if (ctx != null) {
-        Scrollable.ensureVisible(ctx,
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOut);
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut,
+        );
       } else if (attempts > 0) {
-        Future.delayed(const Duration(milliseconds: 50),
-            () => _scrollTo(day, attempts: attempts - 1));
+        Future.delayed(
+          const Duration(milliseconds: 50),
+          () => _scrollTo(day, attempts: attempts - 1),
+        );
       }
     });
   }
@@ -126,86 +131,94 @@ class _HistoryScreenState extends State<HistoryScreen>
   /// Day rollover (criterion 10): on resume, re-anchor if the date changed.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        dayOf(DateTime.now()) != _today) {
+    if (state == AppLifecycleState.resumed && dayOf(DateTime.now()) != _today) {
       setState(_openStreams);
     }
   }
 
   void _loadMore() => setState(() {
-        _days += kHistoryPageDays;
-        _openStreams();
-      });
+    _days += kHistoryPageDays;
+    _openStreams();
+  });
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Set<String>>(
       stream: _pending,
       builder: (context, pSnap) => StreamBuilder<PerUserTarget?>(
-      stream: _targets,
-      builder: (context, tSnap) => StreamBuilder<List<FoodEntry>>(
-        stream: _food,
-        builder: (context, fSnap) => StreamBuilder<List<WaterEntry>>(
-          stream: _water,
-          builder: (context, wSnap) =>
-              StreamBuilder<List<SupplementTaking>>(
-            stream: _supps,
-            builder: (context, sSnap) => StreamBuilder<List<WeightEntry>>(
-              stream: _weights,
-              builder: (context, kSnap) => StreamBuilder<List<FastPeriod>>(
-              stream: _fasts,
-              builder: (context, xSnap) {
-                final days = buildHistoryDays(
-                  from: _from,
-                  today: _today,
-                  food: fSnap.data ?? const [],
-                  water: wSnap.data ?? const [],
-                  supplements: sSnap.data ?? const [],
-                  weights: kSnap.data ?? const [],
-                  fasts: spansOf(xSnap.data ?? const []),
-                );
-                return _list(
-                    context, days, tSnap.data, pSnap.data ?? const {});
-              },
+        stream: _targets,
+        builder: (context, tSnap) => StreamBuilder<List<FoodEntry>>(
+          stream: _food,
+          builder: (context, fSnap) => StreamBuilder<List<WaterEntry>>(
+            stream: _water,
+            builder: (context, wSnap) => StreamBuilder<List<SupplementTaking>>(
+              stream: _supps,
+              builder: (context, sSnap) => StreamBuilder<List<WeightEntry>>(
+                stream: _weights,
+                builder: (context, kSnap) => StreamBuilder<List<FastPeriod>>(
+                  stream: _fasts,
+                  builder: (context, xSnap) {
+                    final days = buildHistoryDays(
+                      from: _from,
+                      today: _today,
+                      food: fSnap.data ?? const [],
+                      water: wSnap.data ?? const [],
+                      supplements: sSnap.data ?? const [],
+                      weights: kSnap.data ?? const [],
+                      fasts: spansOf(xSnap.data ?? const []),
+                    );
+                    return _list(
+                      context,
+                      days,
+                      tSnap.data,
+                      pSnap.data ?? const {},
+                    );
+                  },
+                ),
               ),
             ),
           ),
         ),
       ),
-      ),
     );
   }
 
-  Widget _list(BuildContext context, List<HistoryDay> days,
-      PerUserTarget? t, Set<String> pending) {
+  Widget _list(
+    BuildContext context,
+    List<HistoryDay> days,
+    PerUserTarget? t,
+    Set<String> pending,
+  ) {
     // Built eagerly (not ListView.builder) so a G7 jump can find any day's
     // header to scroll to; History spans tens of days, so this is cheap.
     Widget item(int i) {
-        if (i == days.length) {
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Center(
-              child: OutlinedButton.icon(
-                onPressed: _loadMore,
-                icon: const Icon(Icons.expand_more),
-                label: const Text('Load 7 more days'),
-              ),
+      if (i == days.length) {
+        return Padding(
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: OutlinedButton.icon(
+              onPressed: _loadMore,
+              icon: const Icon(Icons.expand_more),
+              label: const Text('Load 7 more days'),
             ),
-          );
-        }
-        final d = days[i];
-        return _DayHeader(
-          key: _keyFor(d.day),
-          highlighted: _highlight == d.day,
-          day: d,
-          targets: t,
-          today: _today,
-          pending: pending,
-          expanded: _expanded.contains(d.day),
-          onTap: () => setState(() => _expanded.contains(d.day)
-              ? _expanded.remove(d.day)
-              : _expanded.add(d.day)),
+          ),
         );
+      }
+      final d = days[i];
+      return _DayHeader(
+        key: _keyFor(d.day),
+        highlighted: _highlight == d.day,
+        day: d,
+        targets: t,
+        today: _today,
+        pending: pending,
+        expanded: _expanded.contains(d.day),
+        onTap: () => setState(
+          () => _expanded.contains(d.day)
+              ? _expanded.remove(d.day)
+              : _expanded.add(d.day),
+        ),
+      );
     }
 
     return ListView(
@@ -246,17 +259,19 @@ class _DayHeader extends StatelessWidget {
           duration: const Duration(milliseconds: 400),
           color: highlighted ? scheme.primaryContainer : Colors.transparent,
           child: ListTile(
-          title: Text(historyDayLabel(day.day, today),
-              style: text.titleMedium),
-          subtitle: Text(
-            compactHeader(day, targets, today),
-            style: day.input.counted
-                ? null
-                : TextStyle(color: scheme.onSurfaceVariant),
+            title: Text(
+              historyDayLabel(day.day, today),
+              style: text.titleMedium,
+            ),
+            subtitle: Text(
+              compactHeader(day, targets, today),
+              style: day.input.counted
+                  ? null
+                  : TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            onTap: onTap,
           ),
-          trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-          onTap: onTap,
-        ),
         ),
         if (expanded) _ExpandedTotals(day: day, targets: targets, today: today),
         DayEntries(day: day, pending: pending),
@@ -271,8 +286,11 @@ class _ExpandedTotals extends StatelessWidget {
   final HistoryDay day;
   final PerUserTarget? targets;
   final DateTime today;
-  const _ExpandedTotals(
-      {required this.day, required this.targets, required this.today});
+  const _ExpandedTotals({
+    required this.day,
+    required this.targets,
+    required this.today,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -281,8 +299,10 @@ class _ExpandedTotals extends StatelessWidget {
     if (lines.isEmpty) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Text('Nothing logged',
-            style: TextStyle(color: scheme.onSurfaceVariant)),
+        child: Text(
+          'Nothing logged',
+          style: TextStyle(color: scheme.onSurfaceVariant),
+        ),
       );
     }
     return Padding(
