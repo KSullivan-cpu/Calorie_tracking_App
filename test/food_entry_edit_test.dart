@@ -11,8 +11,10 @@ void main() {
   setUp(() => db = AppDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
+  // Direct insert (not insertEntries): since Stage 3.1 insertEntries refuses
+  // timestamps outside the window, and these tests need old entries.
   Future<String> addEntry(DateTime at, {bool verified = true}) async {
-    await db.foodEntryDao.insertEntries([
+    await db.batch((b) => b.insertAll(db.foodEntries, [
       FoodEntriesCompanion.insert(
         userId: 'u1',
         entryTimestamp: at,
@@ -23,7 +25,7 @@ void main() {
         calories: const Value(140),
         isVerified: Value(verified),
       ),
-    ]);
+    ]));
     return (await db.select(db.foodEntries).get()).single.id;
   }
 

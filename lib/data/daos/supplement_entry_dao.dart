@@ -37,12 +37,18 @@ class SupplementEntryDao extends DatabaseAccessor<AppDatabase>
   SupplementEntryDao(super.db);
 
   /// Quick-log Log: one row per ticked supplement, all with the same
-  /// timestamp. Returns the new ids so the confirmation's Undo can reverse
+  /// timestamp — now, or [at] (Slice 5 time option, §3.3; inside the window,
+  /// not future). Returns the new ids so the confirmation's Undo can reverse
   /// exactly this action.
-  Future<List<String>> logBatch(String userId, List<String> supplementIds) {
+  Future<List<String>> logBatch(String userId, List<String> supplementIds,
+      {DateTime? at}) {
     if (supplementIds.isEmpty) return Future.value(const []);
     return transaction(() async {
-      final now = DateTime.now();
+      final now = at ?? DateTime.now();
+      if (at != null) {
+        final err = checkNewTime(at, DateTime.now());
+        if (err != null) throw EditWindowException(err);
+      }
       final ids = <String>[];
       for (final sid in supplementIds) {
         final id = genUuidV7();

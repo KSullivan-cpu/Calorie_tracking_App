@@ -46,12 +46,18 @@ class WeightEntryDao extends DatabaseAccessor<AppDatabase>
 
   static DateTime _dayStart(DateTime t) => DateTime(t.year, t.month, t.day);
 
-  /// Quick-log Log: today only, timestamp = now. If today already has an
+  /// Quick-log Log: timestamp = now, or [at] (Slice 5 time option / Add to
+  /// this day; inside the window, not future). If that day already has an
   /// active reading, update it in place (value + entry_timestamp, bump
-  /// updated_at / version) — the Replace rule (G1). Otherwise insert.
-  Future<WeightLogResult> log(String userId, double lbs) =>
+  /// updated_at / version) — the Replace rule (G1, Slice 5 CG-1).
+  /// Otherwise insert.
+  Future<WeightLogResult> log(String userId, double lbs, {DateTime? at}) =>
       transaction(() async {
-        final now = DateTime.now();
+        if (at != null) {
+          final err = checkNewTime(at, DateTime.now());
+          if (err != null) throw EditWindowException(err);
+        }
+        final now = at ?? DateTime.now();
         final dayStart = _dayStart(now);
         final dayEnd = dayStart.add(const Duration(days: 1));
         final today = await (select(weightEntries)

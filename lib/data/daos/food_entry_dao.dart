@@ -16,8 +16,15 @@ class FoodEntryDao extends DatabaseAccessor<AppDatabase> with _$FoodEntryDaoMixi
   /// Commit. One row per item; caller shares meal_type + entry_timestamp across a batch.
   /// Each row and its outbox entry are written in ONE transaction (FSD §5.2).
   /// The id is assigned here so the outbox entry can reference it.
+  /// Slice 5: each entry_timestamp must be inside the editable window and
+  /// not in the future (E8–E10) — checked before anything is written.
   Future<void> insertEntries(List<FoodEntriesCompanion> entries) =>
       transaction(() async {
+        final now = DateTime.now();
+        for (final e in entries) {
+          final err = checkNewTime(e.entryTimestamp.value, now);
+          if (err != null) throw EditWindowException(err);
+        }
         for (final e in entries) {
           final row = e.id.present ? e : e.copyWith(id: Value(genUuidV7()));
           await into(foodEntries).insert(row);

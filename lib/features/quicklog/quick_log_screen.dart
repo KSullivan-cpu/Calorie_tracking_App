@@ -5,6 +5,10 @@ import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
 import 'package:calorie_tracking_app/data/daos/weight_entry_dao.dart';
 import 'package:calorie_tracking_app/data/enums.dart';
+import 'package:calorie_tracking_app/features/editing/edit_format.dart';
+import 'package:calorie_tracking_app/features/editing/edit_window.dart';
+import 'package:calorie_tracking_app/features/editing/entry_time_dialog.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_format.dart';
 import 'package:calorie_tracking_app/features/fasting/fasting_section.dart';
 import 'package:calorie_tracking_app/features/settings/settings_screen.dart';
 import 'package:calorie_tracking_app/features/supplements/supplement_status.dart';
@@ -26,9 +30,17 @@ const Duration kUndoDuration = Duration(seconds: 6);
 ///
 /// Degraded loop (MARD §2.4): Add auto-commits; the user stays on the screen
 /// and the total updates in place (D3). The confirmation carries Undo (D4).
+///
+/// Slice 5 (§3.2–§3.3): [day] pre-sets the screen to a past day (History
+/// "Add to this day"). Water is stamped at the current clock time on that
+/// day; supplements and weight have a time option (default: now, or the
+/// current clock time on [day]). Fasts use their own back-dated pickers.
 class QuickLogScreen extends StatefulWidget {
   final String userId;
-  const QuickLogScreen({super.key, required this.userId});
+
+  /// Local-midnight day to log for; null = today.
+  final DateTime? day;
+  const QuickLogScreen({super.key, required this.userId, this.day});
 
   @override
   State<QuickLogScreen> createState() => _QuickLogScreenState();
@@ -51,12 +63,37 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
   late final Stream<List<WeightEntry>> _weights =
       db.weightEntryDao.watchAll(widget.userId);
 
+  /// Slice 5 time option: null = default ([_defaultTime]).
+  DateTime? _suppTime;
+  DateTime? _weightTime;
+
+  /// The day this screen logs for (today unless pre-set).
+  DateTime get _screenDay => widget.day ?? _todayStart;
+  bool get _isPastDay => _screenDay != _todayStart;
+
+  /// IC-3: now for today; the current clock time on a pre-set past day.
+  DateTime _defaultTime() {
+    final n = DateTime.now();
+    if (!_isPastDay) return n;
+    final d = _screenDay;
+    return DateTime(d.year, d.month, d.day, n.hour, n.minute);
+  }
+
+  DateTime get _suppAt => _suppTime ?? _defaultTime();
+  DateTime get _weightAt => _weightTime ?? _defaultTime();
+
+  /// Explicit time to pass to the DAO, or null to let it use now.
+  DateTime? _atFor(DateTime? chosen) =>
+      chosen ?? (_isPastDay ? _defaultTime() : null);
+
   // Supplement stream cached per day so tick rebuilds don't resubscribe.
+  // Follows the day of the chosen supplement time (§3.3).
   DateTime? _suppDay;
   Stream<List<SupplementCount>>? _suppStream;
 
   Stream<List<SupplementCount>> get _supplements {
-    final day = _todayStart;
+    final at = _suppAt;
+    final day = DateTime(at.year, at.month, at.day);
     if (_suppStream == null || _suppDay != day) {
       _suppDay = day;
       _suppStream =
@@ -110,7 +147,15 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
     }
 
     setState(() => _busy = true);
-    final id = await db.waterEntryDao.add(widget.userId, oz);
+    final String id;
+    try {
+      id = await db.waterEntryDao.add(widget.userId, oz, at: _atFor(null));
+    } on EditWindowException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _notify(editWindowErrorText(e.error));
+      return;
+    }
     if (!mounted) return;
     setState(() => _busy = false);
     _amount.clear();
@@ -123,12 +168,22 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
         rows.where((r) => _ticked.contains(r.supplement.id)).toList();
     if (picked.isEmpty) return;
     setState(() => _logging = true);
-    final ids = await db.supplementEntryDao
-        .logBatch(widget.userId, picked.map((r) => r.supplement.id).toList());
+    final List<String> ids;
+    try {
+      ids = await db.supplementEntryDao.logBatch(
+          widget.userId, picked.map((r) => r.supplement.id).toList(),
+          at: _atFor(_suppTime));
+    } on EditWindowException catch (e) {
+      if (!mounted) return;
+      setState(() => _logging = false);
+      _notify(editWindowErrorText(e.error));
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _logging = false;
       _ticked.clear();
+      _suppTime = null;
     });
     final msg = picked.length == 1
         ? 'Logged ${picked.first.supplement.name}'
@@ -146,8 +201,9 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
 
     // G6: compare with the latest reading BEFORE today (not today's, which
     // a re-log replaces). No earlier reading -> no check.
-    final prior =
-        await db.weightEntryDao.latestBefore(widget.userId, _todayStart);
+    final at = _weightAt;
+    final prior = await db.weightEntryDao
+        .latestBefore(widget.userId, DateTime(at.year, at.month, at.day));
     if (!mounted) return;
     if (prior != null && (lbs - prior.weight).abs() > kWeightJumpLbs) {
       final ok = await showDialog<bool>(
@@ -172,14 +228,29 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
     }
 
     setState(() => _weighing = true);
-    final WeightLogResult r = await db.weightEntryDao.log(widget.userId, lbs);
+    final WeightLogResult r;
+    try {
+      r = await db.weightEntryDao
+          .log(widget.userId, lbs, at: _atFor(_weightTime));
+    } on EditWindowException catch (e) {
+      if (!mounted) return;
+      setState(() => _weighing = false);
+      _notify(editWindowErrorText(e.error));
+      return;
+    }
     if (!mounted) return;
-    setState(() => _weighing = false);
+    final dayWord = isSameLocalDay(at, DateTime.now())
+        ? "today's"
+        : "${dayChipLabel(DateTime(at.year, at.month, at.day), DateTime.now())}'s";
+    setState(() {
+      _weighing = false;
+      _weightTime = null;
+    });
     _weight.clear();
     FocusScope.of(context).unfocus();
     _confirm(
       r.replaced
-          ? "Updated today's weight to ${fmtLbs(lbs)} lbs"
+          ? 'Updated $dayWord weight to ${fmtLbs(lbs)} lbs'
           : 'Logged ${fmtLbs(lbs)} lbs',
       () => db.weightEntryDao.undo(r),
     );
@@ -208,7 +279,10 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Quick log')),
+      appBar: AppBar(
+          title: Text(_isPastDay
+              ? 'Quick log · ${dayChipLabel(_screenDay, DateTime.now())}'
+              : 'Quick log')),
       body: SafeArea(
         top: false,
         child: ListView(
@@ -234,7 +308,7 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
       builder: (context, tSnap) {
         final target = tSnap.data?.waterTarget;
         return StreamBuilder<double>(
-          stream: db.waterEntryDao.watchDayTotal(widget.userId, _todayStart),
+          stream: db.waterEntryDao.watchDayTotal(widget.userId, _screenDay),
           builder: (context, wSnap) {
             final total = wSnap.data ?? 0;
             return Column(
@@ -248,7 +322,9 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
                     const Spacer(),
                     Text(target != null
                         ? '${_fmt(total)} / ${_fmt(target)} oz'
-                        : '${_fmt(total)} oz today'),
+                        : _isPastDay
+                            ? '${_fmt(total)} oz'
+                            : '${_fmt(total)} oz today'),
                   ],
                 ),
                 if (target != null) ...[
@@ -373,14 +449,18 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
             }),
             if (rows.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: (n == 0 || _logging)
-                      ? null
-                      : () => _logSupplements(rows),
-                  child: Text(n == 0 ? 'Log' : 'Log ($n)'),
-                ),
+              Row(
+                children: [
+                  _timeButton(_suppAt, _suppTime == null,
+                      (t) => setState(() => _suppTime = t)),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: (n == 0 || _logging)
+                        ? null
+                        : () => _logSupplements(rows),
+                    child: Text(n == 0 ? 'Log' : 'Log ($n)'),
+                  ),
+                ],
               ),
             ],
           ],
@@ -389,8 +469,33 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
     );
   }
 
+  /// Slice 5 time option button: "Now" (or the pre-set day's default) until
+  /// a time is picked; opens the shared window picker.
+  Widget _timeButton(
+      DateTime at, bool isDefault, ValueChanged<DateTime> onPicked) {
+    final label = isDefault && !_isPastDay ? 'Now' : fmtDayClock(at);
+    return TextButton.icon(
+      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+      onPressed: () async {
+        final t = await pickEntryTime(
+          context,
+          title: 'Logged at',
+          confirmLabel: 'OK',
+          initial: at,
+          validate: (t, now) {
+            final e = checkNewTime(t, now);
+            return e == null ? null : editWindowErrorText(e);
+          },
+        );
+        if (t != null && mounted) onPicked(t);
+      },
+      icon: const Icon(Icons.schedule, size: 18),
+      label: Text(label),
+    );
+  }
+
   /// Weight (Slice 4 FSD §3.2): header = today's reading, else the latest
-  /// reading + its date; typed lbs + Log. Today only — no date picker.
+  /// reading + its date; typed lbs + Log. Slice 5: time option below.
   Widget _weightSection(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return StreamBuilder<List<WeightEntry>>(
@@ -399,7 +504,19 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
         final readings = snap.data ?? const <WeightEntry>[];
         final latest = readings.isEmpty ? null : readings.last;
         final String header;
-        if (latest == null) {
+        final at = _weightAt;
+        final atDay = DateTime(at.year, at.month, at.day);
+        if (!isSameLocalDay(at, DateTime.now())) {
+          // Slice 5: logging for a past day — show that day's reading (a
+          // new log there replaces it, CG-1).
+          final label = dayChipLabel(atDay, DateTime.now());
+          final onDay = readings
+              .where((r) => isSameLocalDay(r.entryTimestamp, at))
+              .toList();
+          header = onDay.isEmpty
+              ? 'No reading on $label'
+              : '${fmtLbs(onDay.last.weight)} lbs on $label';
+        } else if (latest == null) {
           header = 'No readings yet';
         } else if (isSameLocalDay(latest.entryTimestamp, DateTime.now())) {
           header = '${fmtLbs(latest.weight)} lbs today';
@@ -450,6 +567,8 @@ class _QuickLogScreenState extends State<QuickLogScreen> {
                 ),
               ],
             ),
+            _timeButton(_weightAt, _weightTime == null,
+                (t) => setState(() => _weightTime = t)),
           ],
         );
       },

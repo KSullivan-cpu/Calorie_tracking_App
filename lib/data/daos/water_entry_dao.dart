@@ -17,14 +17,22 @@ class WaterEntryDao extends DatabaseAccessor<AppDatabase>
     with _$WaterEntryDaoMixin {
   WaterEntryDao(super.db);
 
-  /// Quick-log Add: one row, timestamp = now. Returns the new id so the
+  /// Quick-log Add: one row, timestamp = now, or [at] (Slice 5 Add to this
+  /// day — the current clock time on that day, §3.2). [at] must be inside
+  /// the window and not in the future. Returns the new id so the
   /// confirmation's Undo can reverse exactly this action.
-  Future<String> add(String userId, double amountOz) => transaction(() async {
+  Future<String> add(String userId, double amountOz, {DateTime? at}) =>
+      transaction(() async {
+        final now = DateTime.now();
+        if (at != null) {
+          final err = checkNewTime(at, now);
+          if (err != null) throw EditWindowException(err);
+        }
         final id = genUuidV7();
         await into(waterEntries).insert(WaterEntriesCompanion.insert(
           id: Value(id),
           userId: userId,
-          entryTimestamp: DateTime.now(),
+          entryTimestamp: at ?? now,
           amount: amountOz,
         ));
         await enqueue(
