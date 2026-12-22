@@ -18,8 +18,8 @@ String _time(BuildContext context, DateTime t) =>
 /// Slice 4 FSD §3.5 H3–H4 — one day's entries under its header: food by
 /// meal type (breakfast, lunch, snack, dinner), then Water, Supplements,
 /// Weight. Slice 5 Stage 2 (option A, 2026-12-21): tap a row to expand;
-/// inside the editable window it shows Edit / Delete (food: Delete only until
-/// Stage 4). H5 markers: cloud-off = not yet backed up (id in the outbox);
+/// inside the editable window it shows Edit / Delete (food Edit = the review
+/// card, Stage 4). H5 markers: cloud-off = not yet backed up (id in the outbox);
 /// "unverified — not counted" on food; tapping unverified opens its review.
 class DayEntries extends StatelessWidget {
   final HistoryDay day;
@@ -215,7 +215,8 @@ class _Actions extends StatelessWidget {
 }
 
 /// H4: compact food row (name · portion · kcal · time); tap → all 8 values
-/// (+ Delete inside the window, Slice 5).
+/// (+ Edit / Delete inside the window, Slice 5). Tapping an unverified row
+/// opens its review, so its Edit / Delete show without expanding (XR-3).
 class _FoodRow extends StatefulWidget {
   final FoodEntry entry;
   final bool pending;
@@ -296,9 +297,11 @@ class _FoodRowState extends State<_FoodRow> {
                   ],
                 ),
               ),
-            // Slice 5 Stage 2: Delete now; Edit (review card) joins in Stage 4.
-            if (_open && !unverified && canEdit(e.entryTimestamp))
-              _Actions(onDelete: () => deleteFood(context, e)),
+            if ((_open || unverified) && canEdit(e.entryTimestamp))
+              _Actions(
+                onEdit: () => editFood(context, e),
+                onDelete: () => deleteFood(context, e),
+              ),
           ],
         ),
       ),

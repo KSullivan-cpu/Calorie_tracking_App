@@ -6,6 +6,8 @@ import 'package:calorie_tracking_app/data/daos/weight_entry_dao.dart';
 import 'package:calorie_tracking_app/features/editing/edit_format.dart';
 import 'package:calorie_tracking_app/features/editing/edit_window.dart';
 import 'package:calorie_tracking_app/features/editing/entry_time_dialog.dart';
+import 'package:calorie_tracking_app/features/entry/entry_screen.dart';
+import 'package:calorie_tracking_app/features/entry/food_edit.dart';
 import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
 import 'package:calorie_tracking_app/features/fasting/fast_format.dart';
 import 'package:calorie_tracking_app/features/fasting/fast_rules.dart';
@@ -16,7 +18,7 @@ import 'package:calorie_tracking_app/features/weight/weight_format.dart';
 /// Slice 5 Stage 2 — History edit / delete actions (FSD §3.5–§3.7).
 /// Each action calls its DAO, then shows the confirmation with Undo (Slice 3
 /// D4 pattern; Undo = the shared restore). A refusal shows a plain message
-/// and changes nothing. Food edit arrives in Stage 4 (review card).
+/// and changes nothing. Food edit opens the log screen in edit mode (Stage 4).
 
 String _num(double v) =>
     v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
@@ -25,8 +27,14 @@ void _confirm(
   BuildContext context,
   String message,
   Future<void> Function() undo,
+) => _confirmOn(ScaffoldMessenger.of(context), message, undo);
+
+/// As [_confirm], for a messenger taken before the row could disappear.
+void _confirmOn(
+  ScaffoldMessengerState m,
+  String message,
+  Future<void> Function() undo,
 ) {
-  final m = ScaffoldMessenger.of(context);
   m.hideCurrentSnackBar();
   m.showSnackBar(
     SnackBar(
@@ -149,6 +157,22 @@ Future<void> deleteFast(BuildContext context, FastSpan f) async {
 }
 
 // -------------------------------------------------------------------- edit
+
+/// Food: the full review card (FSD §3.4). The screen saves or deletes and
+/// hands back the Undo. The messenger is taken first: a move to another day
+/// or a delete removes this History row while the screen is open.
+Future<void> editFood(BuildContext context, FoodEntry e) async {
+  final m = ScaffoldMessenger.of(context);
+  final r = await Navigator.of(context).push<FoodEditResult>(
+    MaterialPageRoute(builder: (_) => EntryScreen(userId: e.userId, entry: e)),
+  );
+  if (r == null) return;
+  _confirmOn(
+    m,
+    '${r.deleted ? 'Deleted' : 'Updated'} ${r.name}',
+    () => db.foodEntryDao.restore(r.undo),
+  );
+}
 
 /// Water: amount only (E5). > 100 oz asks first, as on add (Slice 3 D4).
 Future<void> editWater(BuildContext context, WaterEntry w) async {

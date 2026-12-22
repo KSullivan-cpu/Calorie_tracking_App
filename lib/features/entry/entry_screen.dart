@@ -22,6 +22,7 @@ import 'package:calorie_tracking_app/features/editing/edit_format.dart';
 import 'package:calorie_tracking_app/features/editing/edit_window.dart';
 import 'package:calorie_tracking_app/features/editing/entry_time_dialog.dart';
 import 'package:calorie_tracking_app/features/entry/draft_item.dart';
+import 'package:calorie_tracking_app/features/entry/food_edit.dart';
 import 'package:calorie_tracking_app/features/entry/impact_line.dart';
 import 'package:calorie_tracking_app/features/entry/item_resolver.dart';
 import 'package:calorie_tracking_app/features/entry/meal_time.dart';
@@ -32,6 +33,7 @@ import 'package:calorie_tracking_app/features/fasting/fast_format.dart'
 import 'package:calorie_tracking_app/features/library/frequent_items_screen.dart';
 import 'package:calorie_tracking_app/features/library/save_to_library.dart';
 import 'package:calorie_tracking_app/features/library/saved_items_list.dart';
+import 'package:calorie_tracking_app/features/stats/day_stats.dart' show dayOf;
 
 /// Stage 2d entry: comma batch -> editable review list, with a persistent
 /// impact panel + commit pinned at the bottom. The panel shows the *projected*
@@ -46,19 +48,27 @@ import 'package:calorie_tracking_app/features/library/saved_items_list.dart';
 /// Addendum C: while the keyboard is open the panel collapses to one line and
 /// Commit all hides (C1); the input area folds to one line after Parse or on
 /// tapping into a card (C2); Parse adds cards, never replaces them.
+///
+/// Edit mode (Slice 5 §3.4, Addendum C C4): with [entry] set, the screen holds
+/// that one saved entry's card. Meal and time stay editable; the text box,
+/// Parse and library picks are hidden; Save changes updates the row in place
+/// and pops a [FoodEditResult] for the caller's Undo.
 class EntryScreen extends StatefulWidget {
   final String userId;
 
   /// Local-midnight day to log for; null = today.
   final DateTime? day;
-  const EntryScreen({super.key, required this.userId, this.day});
+
+  /// The committed entry being edited; null = logging new food.
+  final FoodEntry? entry;
+  const EntryScreen({super.key, required this.userId, this.day, this.entry})
+    : assert(day == null || entry == null);
 
   @override
   State<EntryScreen> createState() => _EntryScreenState();
 }
 
-class _EntryScreenState extends State<EntryScreen>
-    with WidgetsBindingObserver {
+class _EntryScreenState extends State<EntryScreen> with WidgetsBindingObserver {
   final LookupProvider _provider = FdcProvider();
 
   final _input = TextEditingController();
@@ -83,10 +93,17 @@ class _EntryScreenState extends State<EntryScreen>
   /// Slice 5 time option: null = default ([_defaultTime]).
   DateTime? _time;
 
+  bool get _editing => widget.entry != null;
+
+  /// The edited entry's saved time.
+  DateTime get _savedTime => widget.entry!.entryTimestamp.toLocal();
+
   bool get _isPastDay => widget.day != null && widget.day != _today;
 
   /// IC-3: now for today; the current clock time on a pre-set past day.
+  /// Editing: the entry's saved time.
   DateTime _defaultTime() {
+    if (_editing) return _savedTime;
     final n = DateTime.now();
     final d = widget.day;
     if (d == null || !_isPastDayFor(d)) return n;
@@ -114,6 +131,29 @@ class _EntryScreenState extends State<EntryScreen>
     _today = DateTime(n.year, n.month, n.day);
     _watchDay(_atDay);
     _targetsStream = db.perUserTargetsDao.watchTargets(widget.userId);
+    if (_editing) _loadEntry(widget.entry!);
+  }
+
+  /// Edit mode: the saved entry as an open card, at full precision and
+  /// anchored so a quantity or unit change rescales from the saved portion.
+  /// An unverified entry's zeros are "not filled in yet", so they stay blank.
+  void _loadEntry(FoodEntry e) {
+    _mealType = e.mealType;
+    final d = DraftItem(unit: e.unit);
+    d.nameCtl.text = e.name;
+    d.qtyCtl.text = exactText(e.quantity);
+    d.lastQty = e.quantity;
+    // The saved values are the user's: without a re-search, a unit that can't
+    // convert reverts to the saved portion instead of being re-sized.
+    d.valuesEdited = true;
+    if (e.isVerified) {
+      final values = entryValues(e);
+      for (var i = 0; i < values.length; i++) {
+        d.valueCtls[i].text = exactText(values[i]);
+      }
+      _anchor(d, exact: values);
+    }
+    _items.add(d);
   }
 
   /// Slice 5 §3.3: pick the batch time. Re-sets the default meal by clock
@@ -132,7 +172,8 @@ class _EntryScreenState extends State<EntryScreen>
     if (t == null || !mounted) return;
     setState(() {
       _time = t;
-      _mealType = defaultMealType(t);
+      // CG-4: an edit keeps the saved meal unless the user changes it.
+      if (!_editing) _mealType = defaultMealType(t);
       if (_atDay != _streamDay) _watchDay(_atDay);
     });
   }
@@ -824,28 +865,7 @@ class _EntryScreenState extends State<EntryScreen>
     // values zero; they enter the Needs-attention queue at commit (G1a).
     double valOrZero(DraftItem i, TextEditingController c) =>
         i.logUnverified ? 0 : _d(c);
-    // A3.3: block commit while any card's added sugar is "not reported".
-    final missing = valid
-        .where((i) => i.sugarNotReported && !i.logUnverified)
-        .toList();
-    if (missing.isNotEmpty) {
-      setState(() {
-        for (final i in missing) {
-          i.forceOpen = true;
-          i.openRev++;
-        }
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Added sugar not reported on ${missing.length} '
-            'item${missing.length == 1 ? '' : 's'} — enter a value or '
-            'confirm 0',
-          ),
-        ),
-      );
-      return;
-    }
+    if (_blockedByMissingSugar(valid)) return;
     final companions = valid
         .map(
           (i) => FoodEntriesCompanion.insert(
@@ -885,65 +905,7 @@ class _EntryScreenState extends State<EntryScreen>
         await db.foodEntryDao.insertEntries(companions);
         for (final i in valid) {
           if (i.logUnverified) continue; // never cached or saved (G6)
-          final name = i.nameCtl.text.trim();
-          final qty = double.tryParse(i.qtyCtl.text.trim()) ?? 1;
-          switch (i.source) {
-            case ItemSource.fdc:
-              final m =
-                  (i.selectedIndex >= 0 &&
-                      i.selectedIndex < i.candidates.length)
-                  ? i.candidates[i.selectedIndex]
-                  : null;
-              await db.lookupCacheDao.recordFdcCommit(
-                userId: widget.userId,
-                name: name,
-                quantity: qty,
-                unit: i.unit,
-                values: _valuesOf(i),
-                sourceRef: m?.sourceId == null ? null : 'fdc:${m!.sourceId}',
-              );
-            case ItemSource.frequent:
-              if (i.cacheRow != null) {
-                await db.lookupCacheDao.recordFrequentUse(
-                  i.cacheRow!,
-                  quantity: qty,
-                  unit: i.unit,
-                  editedValues: i.valuesEdited ? _valuesOf(i) : null,
-                );
-              }
-            case ItemSource.saved:
-            case ItemSource.manual:
-              break; // not cached (G6)
-          }
-
-          // Save to library (FSD §3.1): as logged; Replace = soft-delete the
-          // existing item + insert (G5). Re-checked here so a same-name save
-          // earlier in this batch is replaced too. Each write enqueued.
-          if (i.saveToLibrary) {
-            final saveName = (i.saveName ?? name).trim();
-            final existing = await db.savedItemDao.findByName(
-              widget.userId,
-              saveName,
-            );
-            if (existing != null) await db.savedItemDao.softDelete(existing);
-            final v = _valuesOf(i);
-            await db.savedItemDao.insertItem(
-              SavedItemsCompanion.insert(
-                userId: widget.userId,
-                name: saveName,
-                quantity: qty,
-                unit: i.unit,
-                calories: Value(v.calories),
-                proteinG: Value(v.proteinG),
-                carbsG: Value(v.carbsG),
-                fatsG: Value(v.fatsG),
-                fiberG: Value(v.fiberG),
-                addedSugarG: Value(v.addedSugarG),
-                fruitCups: Value(v.fruitCups),
-                veggieCups: Value(v.veggieCups),
-              ),
-            );
-          }
+          await _recordSideEffects(i);
         }
       });
     } on EditWindowException catch (e) {
@@ -959,35 +921,245 @@ class _EntryScreenState extends State<EntryScreen>
     Navigator.of(context).pop();
   }
 
+  /// A3.3: added sugar "not reported" on any card stops the save; opens those
+  /// cards and says so.
+  bool _blockedByMissingSugar(List<DraftItem> valid) {
+    final missing = valid
+        .where((i) => i.sugarNotReported && !i.logUnverified)
+        .toList();
+    if (missing.isEmpty) return false;
+    setState(() {
+      for (final i in missing) {
+        i.forceOpen = true;
+        i.openRev++;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Added sugar not reported on ${missing.length} '
+          'item${missing.length == 1 ? '' : 's'} — enter a value or '
+          'confirm 0',
+        ),
+      ),
+    );
+    return true;
+  }
+
+  /// Cache and library writes that go with a saved card (FSD §4 "On commit").
+  /// On an edit the source is only FDC after a re-search or change-match, so
+  /// a plain edit leaves Frequent items alone (C4). Call in the transaction.
+  Future<void> _recordSideEffects(DraftItem i) async {
+    final name = i.nameCtl.text.trim();
+    final qty = double.tryParse(i.qtyCtl.text.trim()) ?? 1;
+    switch (i.source) {
+      case ItemSource.fdc:
+        final m =
+            (i.selectedIndex >= 0 && i.selectedIndex < i.candidates.length)
+            ? i.candidates[i.selectedIndex]
+            : null;
+        await db.lookupCacheDao.recordFdcCommit(
+          userId: widget.userId,
+          name: name,
+          quantity: qty,
+          unit: i.unit,
+          values: _valuesOf(i),
+          sourceRef: m?.sourceId == null ? null : 'fdc:${m!.sourceId}',
+        );
+      case ItemSource.frequent:
+        if (i.cacheRow != null) {
+          await db.lookupCacheDao.recordFrequentUse(
+            i.cacheRow!,
+            quantity: qty,
+            unit: i.unit,
+            editedValues: i.valuesEdited ? _valuesOf(i) : null,
+          );
+        }
+      case ItemSource.saved:
+      case ItemSource.manual:
+        break; // not cached (G6)
+    }
+
+    // Save to library (FSD §3.1): as logged; Replace = soft-delete the
+    // existing item + insert (G5). Re-checked here so a same-name save
+    // earlier in this batch is replaced too. Each write enqueued.
+    if (i.saveToLibrary) {
+      final saveName = (i.saveName ?? name).trim();
+      final existing = await db.savedItemDao.findByName(
+        widget.userId,
+        saveName,
+      );
+      if (existing != null) await db.savedItemDao.softDelete(existing);
+      final v = _valuesOf(i);
+      await db.savedItemDao.insertItem(
+        SavedItemsCompanion.insert(
+          userId: widget.userId,
+          name: saveName,
+          quantity: qty,
+          unit: i.unit,
+          calories: Value(v.calories),
+          proteinG: Value(v.proteinG),
+          carbsG: Value(v.carbsG),
+          fatsG: Value(v.fatsG),
+          fiberG: Value(v.fiberG),
+          addedSugarG: Value(v.addedSugarG),
+          fruitCups: Value(v.fruitCups),
+          veggieCups: Value(v.veggieCups),
+        ),
+      );
+    }
+  }
+
+  // --- Slice 5 Stage 4: edit mode ------------------------------------------
+
+  List<double> _valuesList(DraftItem i) => i.valueCtls.map(_d).toList();
+
+  /// Save changes: on once something differs. An unverified entry can always
+  /// be saved, because saving verifies it (CG-2).
+  bool get _canSaveEdit {
+    final i = _items.single;
+    final name = i.nameCtl.text.trim();
+    final qty = double.tryParse(i.qtyCtl.text.trim());
+    if (_saving || name.isEmpty || qty == null || qty <= 0) return false;
+    final e = widget.entry!;
+    return !e.isVerified ||
+        i.saveToLibrary ||
+        i.sugarNotReported ||
+        foodEntryChanged(
+          e,
+          name: name,
+          quantity: qty,
+          unit: i.unit,
+          meal: _mealType,
+          time: _at,
+          values: _valuesList(i),
+        );
+  }
+
+  Future<void> _saveEdit() async {
+    final e = widget.entry!;
+    final i = _items.single;
+    if (_blockedByMissingSugar([i])) return;
+    final v = _valuesList(i);
+    // Same check as the Needs-attention review (G8).
+    if (!e.isVerified && v.every((x) => x == 0)) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('No nutrition values'),
+          content: const Text(
+            'This item has no nutrition values. Saving records it as zero.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    final name = i.nameCtl.text.trim();
+    final moved = !sameMinute(_at, _savedTime);
+    await _finishEdit(
+      () => db.transaction(() async {
+        final undo = await db.foodEntryDao.editEntry(
+          e.id,
+          FoodEntriesCompanion(
+            name: Value(name),
+            mealType: Value(_mealType),
+            quantity: Value(double.parse(i.qtyCtl.text.trim())),
+            unit: Value(i.unit),
+            entryTimestamp: moved ? Value(_at) : const Value.absent(),
+            calories: Value(v[0]),
+            proteinG: Value(v[1]),
+            carbsG: Value(v[2]),
+            fatsG: Value(v[3]),
+            fiberG: Value(v[4]),
+            addedSugarG: Value(v[5]),
+            fruitCups: Value(v[6]),
+            veggieCups: Value(v[7]),
+          ),
+        );
+        await _recordSideEffects(i);
+        return FoodEditResult(undo, name: name);
+      }),
+    );
+  }
+
+  Future<void> _deleteEntry() => _finishEdit(() async {
+    final e = widget.entry!;
+    final undo = await db.foodEntryDao.softDelete(e.id);
+    return FoodEditResult(undo, name: e.name, deleted: true);
+  });
+
+  /// Runs a save or delete, then closes with its result. A window refusal
+  /// (E9: aged out while open) writes nothing and stays on the screen.
+  Future<void> _finishEdit(Future<FoodEditResult> Function() action) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final result = await action();
+      if (mounted) Navigator.of(context).pop(result);
+    } on EditWindowException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            checkEditable(_savedTime, DateTime.now()) != null
+                ? 'That entry is older than 7 days and can no longer be changed'
+                : editWindowErrorText(e.error),
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _isPastDay
+          _editing
+              ? 'Edit food'
+              : _isPastDay
               ? 'Log food · ${dayChipLabel(widget.day!, DateTime.now())}'
               : 'Log food',
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Saved items',
-            icon: const Icon(Icons.menu_book_outlined),
-            onPressed: _pickFromLibrary,
-          ),
-          IconButton(
-            tooltip: 'Frequent items',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => FrequentItemsScreen(userId: widget.userId),
-              ),
-            ),
-          ),
-        ],
+        actions: _editing
+            ? null
+            : [
+                IconButton(
+                  tooltip: 'Saved items',
+                  icon: const Icon(Icons.menu_book_outlined),
+                  onPressed: _pickFromLibrary,
+                ),
+                IconButton(
+                  tooltip: 'Frequent items',
+                  icon: const Icon(Icons.history),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          FrequentItemsScreen(userId: widget.userId),
+                    ),
+                  ),
+                ),
+              ],
       ),
       body: Column(
         children: [
-          _inputFolded ? _foldedInput() : _inputArea(),
+          if (_editing)
+            _editHeader()
+          else if (_inputFolded)
+            _foldedInput()
+          else
+            _inputArea(),
           const Divider(height: 1),
           Expanded(
             // C2: tapping into a card field folds the input area.
@@ -1003,12 +1175,14 @@ class _EntryScreenState extends State<EntryScreen>
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 children: [
                   ..._items.map(_itemCard),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _addItem,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add item'),
-                  ),
+                  if (!_editing) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _addItem,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add item'),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1023,10 +1197,17 @@ class _EntryScreenState extends State<EntryScreen>
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: (_saving || _items.isEmpty) ? null : _commitAll,
-                    child: Text(_saving ? 'Committing…' : 'Commit all'),
-                  ),
+                  child: _editing
+                      ? FilledButton(
+                          onPressed: _canSaveEdit ? _saveEdit : null,
+                          child: Text(_saving ? 'Saving…' : 'Save changes'),
+                        )
+                      : FilledButton(
+                          onPressed: (_saving || _items.isEmpty)
+                              ? null
+                              : _commitAll,
+                          child: Text(_saving ? 'Committing…' : 'Commit all'),
+                        ),
                 ),
               ),
             ),
@@ -1037,7 +1218,7 @@ class _EntryScreenState extends State<EntryScreen>
 
   /// The current time choice, as shown on the time option and folded line.
   String get _timeLabel =>
-      _time == null && !_isPastDay ? 'Now' : fmtDayClock(_at);
+      _time == null && !_isPastDay && !_editing ? 'Now' : fmtDayClock(_at);
 
   /// C2: one tap target; meal and time are changed in the opened area.
   Widget _foldedInput() => InkWell(
@@ -1060,6 +1241,39 @@ class _EntryScreenState extends State<EntryScreen>
     ),
   );
 
+  Widget _mealField() => DropdownButtonFormField<MealType>(
+    initialValue: _mealType,
+    decoration: const InputDecoration(
+      labelText: 'Meal',
+      border: OutlineInputBorder(),
+      isDense: true,
+    ),
+    items: MealType.values
+        .map((m) => DropdownMenuItem(value: m, child: Text(mealTypeLabel(m))))
+        .toList(),
+    onChanged: (m) => setState(() => _mealType = m ?? _mealType),
+  );
+
+  /// Slice 5 §3.3 time option.
+  Widget _timeButton() => TextButton.icon(
+    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+    onPressed: _pickTime,
+    icon: const Icon(Icons.schedule, size: 18),
+    label: Text(_timeLabel),
+  );
+
+  /// Edit mode: only meal and time apply to the one entry (C4).
+  Widget _editHeader() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+    child: Row(
+      children: [
+        Expanded(child: _mealField()),
+        const SizedBox(width: 12),
+        _timeButton(),
+      ],
+    ),
+  );
+
   Widget _inputArea() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -1079,26 +1293,7 @@ class _EntryScreenState extends State<EntryScreen>
           const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(
-                child: DropdownButtonFormField<MealType>(
-                  initialValue: _mealType,
-                  decoration: const InputDecoration(
-                    labelText: 'Meal',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: MealType.values
-                      .map(
-                        (m) => DropdownMenuItem(
-                          value: m,
-                          child: Text(mealTypeLabel(m)),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (m) =>
-                      setState(() => _mealType = m ?? _mealType),
-                ),
-              ),
+              Expanded(child: _mealField()),
               const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: _parsing ? null : _parse,
@@ -1114,15 +1309,7 @@ class _EntryScreenState extends State<EntryScreen>
             ],
           ),
           // Slice 5 §3.3 time option.
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: _pickTime,
-              icon: const Icon(Icons.schedule, size: 18),
-              label: Text(_timeLabel),
-            ),
-          ),
+          Align(alignment: Alignment.centerLeft, child: _timeButton()),
         ],
       ),
     );
@@ -1139,14 +1326,19 @@ class _EntryScreenState extends State<EntryScreen>
             final committed = cSnap.data ?? const <FoodEntry>[];
             final drafts = _draftTotals();
             final before = sumEntries(committed);
-            final projected = addDayTotals(before, drafts);
+            // Edit mode: the card stands in for the saved row, so take that
+            // row out of the day first (no-op when moved to another day).
+            final others = _editing
+                ? committed.where((e) => e.id != widget.entry!.id).toList()
+                : committed;
+            final projected = addDayTotals(sumEntries(others), drafts);
             final rows = buildMetricRowsFromTotals(projected, targets);
             // C5: same targets, so the same metrics in the same order.
             final rowsBefore = buildMetricRowsFromTotals(before, targets);
             if (_keyboardOpen) {
               return _collapsedImpact(
                 buildImpactLine(
-                  changeKcal: drafts.calories,
+                  changeKcal: projected.calories - before.calories,
                   projected: projected,
                   rows: rows,
                   dayLabel: _atDay == _today
@@ -1156,7 +1348,7 @@ class _EntryScreenState extends State<EntryScreen>
               );
             }
             final nUnverified =
-                committed.where((e) => !e.isVerified).length +
+                others.where((e) => !e.isVerified).length +
                 _items.where((i) => i.logUnverified).length;
             return Container(
               decoration: BoxDecoration(
@@ -1176,6 +1368,14 @@ class _EntryScreenState extends State<EntryScreen>
                         : 'Projected ${dayChipLabel(_atDay, DateTime.now())}',
                     style: Theme.of(context).textTheme.labelMedium,
                   ),
+                  if (_editing && _atDay != dayOf(_savedTime))
+                    Text(
+                      'Moving from ${dayChipLabel(dayOf(_savedTime), DateTime.now())}'
+                      ' to ${dayChipLabel(_atDay, DateTime.now())}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.tertiary,
+                      ),
+                    ),
                   if (nUnverified > 0) UnverifiedNote(count: nUnverified),
                   const SizedBox(height: 4),
                   if (rows.isEmpty)
@@ -1244,7 +1444,10 @@ class _EntryScreenState extends State<EntryScreen>
     final kcal = item.calCtl.text.trim();
     final name = item.nameCtl.text.trim();
     final summary = [
-      if (item.status != 'Resolving…') item.source.label,
+      if (_editing && item.candidates.isEmpty)
+        'Logged'
+      else if (item.status != 'Resolving…')
+        item.source.label,
       '${item.qtyCtl.text.trim()} ${item.unit.name}',
       if (item.logUnverified)
         'Unverified — not counted'
@@ -1305,9 +1508,9 @@ class _EntryScreenState extends State<EntryScreen>
                 onPressed: () => _resolve(item, preserveOnFailure: true),
               ),
               IconButton(
-                tooltip: 'Remove',
+                tooltip: _editing ? 'Delete' : 'Remove',
                 icon: const Icon(Icons.delete_outline),
-                onPressed: () => _removeItem(item),
+                onPressed: () => _editing ? _deleteEntry() : _removeItem(item),
               ),
             ],
           ),
