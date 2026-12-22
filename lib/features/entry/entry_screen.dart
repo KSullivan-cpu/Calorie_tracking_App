@@ -22,6 +22,7 @@ import 'package:calorie_tracking_app/features/editing/edit_format.dart';
 import 'package:calorie_tracking_app/features/editing/edit_window.dart';
 import 'package:calorie_tracking_app/features/editing/entry_time_dialog.dart';
 import 'package:calorie_tracking_app/features/entry/draft_item.dart';
+import 'package:calorie_tracking_app/features/entry/impact_line.dart';
 import 'package:calorie_tracking_app/features/entry/item_resolver.dart';
 import 'package:calorie_tracking_app/features/entry/meal_time.dart';
 import 'package:calorie_tracking_app/features/entry/parser.dart';
@@ -41,6 +42,10 @@ import 'package:calorie_tracking_app/features/library/saved_items_list.dart';
 /// day"); a time option (default now, or the current clock time on [day])
 /// stamps the batch, re-sets the default meal by clock band, and switches
 /// the impact panel to that day's totals.
+///
+/// Addendum C: while the keyboard is open the panel collapses to one line and
+/// Commit all hides (C1); the input area folds to one line after Parse or on
+/// tapping into a card (C2); Parse adds cards, never replaces them.
 class EntryScreen extends StatefulWidget {
   final String userId;
 
@@ -52,11 +57,20 @@ class EntryScreen extends StatefulWidget {
   State<EntryScreen> createState() => _EntryScreenState();
 }
 
-class _EntryScreenState extends State<EntryScreen> {
+class _EntryScreenState extends State<EntryScreen>
+    with WidgetsBindingObserver {
   final LookupProvider _provider = FdcProvider();
 
   final _input = TextEditingController();
-  List<DraftItem> _items = [];
+  final _inputFocus = FocusNode();
+
+  /// C2: false = folded to one line. Only applies while cards exist.
+  bool _inputOpen = true;
+  bool get _inputFolded => _items.isNotEmpty && !_inputOpen;
+
+  /// C1: on-screen keyboard showing.
+  bool _keyboardOpen = false;
+  final List<DraftItem> _items = [];
   late MealType _mealType = defaultMealType(_at);
   bool _parsing = false;
   bool _saving = false;
@@ -95,6 +109,7 @@ class _EntryScreenState extends State<EntryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final n = DateTime.now();
     _today = DateTime(n.year, n.month, n.day);
     _watchDay(_atDay);
@@ -122,8 +137,29 @@ class _EntryScreenState extends State<EntryScreen> {
     });
   }
 
+  /// C1: rebuild only when the keyboard opens or closes, not on every frame
+  /// of its animation. Read from the view because the Scaffold removes the
+  /// inset from its body's MediaQuery.
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (open != _keyboardOpen) setState(() => _keyboardOpen = open);
+  }
+
+  /// C2: tapping the folded line. Focus moves to the text box, so a later tap
+  /// into any card field registers as a change and folds again.
+  void _openInput() {
+    setState(() => _inputOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _inputFocus.requestFocus();
+    });
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _inputFocus.dispose();
     _input.dispose();
     for (final it in _items) {
       it.dispose();
@@ -663,9 +699,6 @@ class _EntryScreenState extends State<EntryScreen> {
     final parsed = parseEntry(_input.text);
     if (parsed.isEmpty) return;
 
-    for (final it in _items) {
-      it.dispose();
-    }
     final items = parsed.map((p) {
       final d = DraftItem(unit: p.unit, initiallyExpanded: false);
       d.nameCtl.text = p.name;
@@ -676,13 +709,18 @@ class _EntryScreenState extends State<EntryScreen> {
       return d;
     }).toList();
 
+    // Close the keyboard so the full impact panel shows with the new cards.
+    FocusScope.of(context).unfocus();
     setState(() {
-      _items = items;
+      _items.addAll(items); // Addendum C: adds, never replaces
       _parsing = true;
+      _inputOpen = false;
       _input.clear();
     });
 
     for (final item in items) {
+      if (!mounted) return;
+      if (!_items.contains(item)) continue; // removed while waiting
       await _resolve(item); // sequential -> avoids FDC throttling
     }
     if (mounted) setState(() => _parsing = false);
@@ -766,7 +804,10 @@ class _EntryScreenState extends State<EntryScreen> {
   );
 
   void _removeItem(DraftItem item) {
-    setState(() => _items.remove(item));
+    setState(() {
+      _items.remove(item);
+      if (_items.isEmpty) _inputOpen = true; // C2: no cards -> full input
+    });
     item.dispose();
   }
 
@@ -946,100 +987,140 @@ class _EntryScreenState extends State<EntryScreen> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _input,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Items (comma-separated)',
-                    hintText: 'e.g. 2 eggs, 1 banana, 100g chicken breast',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<MealType>(
-                        initialValue: _mealType,
-                        decoration: const InputDecoration(
-                          labelText: 'Meal',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: MealType.values
-                            .map(
-                              (m) => DropdownMenuItem(
-                                value: m,
-                                child: Text(mealTypeLabel(m)),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (m) =>
-                            setState(() => _mealType = m ?? _mealType),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: _parsing ? null : _parse,
-                      icon: _parsing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.playlist_add),
-                      label: const Text('Parse'),
-                    ),
-                  ],
-                ),
-                // Slice 5 §3.3 time option.
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    onPressed: _pickTime,
-                    icon: const Icon(Icons.schedule, size: 18),
-                    label: Text(
-                      _time == null && !_isPastDay ? 'Now' : fmtDayClock(_at),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _inputFolded ? _foldedInput() : _inputArea(),
           const Divider(height: 1),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              children: [
-                ..._items.map(_itemCard),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _addItem,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add item'),
-                ),
-              ],
+            // C2: tapping into a card field folds the input area.
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: (focused) {
+                if (focused && _inputOpen && _items.isNotEmpty) {
+                  setState(() => _inputOpen = false);
+                }
+              },
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                children: [
+                  ..._items.map(_itemCard),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _addItem,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add item'),
+                  ),
+                ],
+              ),
             ),
           ),
           _impactPanel(),
+          // C1: only offered with the full panel showing.
           // Keep Commit clear of the Android nav bar (edge-to-edge).
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: (_saving || _items.isEmpty) ? null : _commitAll,
-                  child: Text(_saving ? 'Committing…' : 'Commit all'),
+          if (!_keyboardOpen)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: (_saving || _items.isEmpty) ? null : _commitAll,
+                    child: Text(_saving ? 'Committing…' : 'Commit all'),
+                  ),
                 ),
               ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The current time choice, as shown on the time option and folded line.
+  String get _timeLabel =>
+      _time == null && !_isPastDay ? 'Now' : fmtDayClock(_at);
+
+  /// C2: one tap target; meal and time are changed in the opened area.
+  Widget _foldedInput() => InkWell(
+    onTap: _openInput,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          const Icon(Icons.add, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Add more items · ${mealTypeLabel(_mealType)} · $_timeLabel',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _inputArea() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        children: [
+          TextField(
+            controller: _input,
+            focusNode: _inputFocus,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Items (comma-separated)',
+              hintText: 'e.g. 2 eggs, 1 banana, 100g chicken breast',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<MealType>(
+                  initialValue: _mealType,
+                  decoration: const InputDecoration(
+                    labelText: 'Meal',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: MealType.values
+                      .map(
+                        (m) => DropdownMenuItem(
+                          value: m,
+                          child: Text(mealTypeLabel(m)),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (m) =>
+                      setState(() => _mealType = m ?? _mealType),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _parsing ? null : _parse,
+                icon: _parsing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.playlist_add),
+                label: const Text('Parse'),
+              ),
+            ],
+          ),
+          // Slice 5 §3.3 time option.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: _pickTime,
+              icon: const Icon(Icons.schedule, size: 18),
+              label: Text(_timeLabel),
             ),
           ),
         ],
@@ -1056,11 +1137,21 @@ class _EntryScreenState extends State<EntryScreen> {
           stream: _committedStream,
           builder: (context, cSnap) {
             final committed = cSnap.data ?? const <FoodEntry>[];
-            final projected = addDayTotals(
-              sumEntries(committed),
-              _draftTotals(),
-            );
+            final drafts = _draftTotals();
+            final projected = addDayTotals(sumEntries(committed), drafts);
             final rows = buildMetricRowsFromTotals(projected, targets);
+            if (_keyboardOpen) {
+              return _collapsedImpact(
+                buildImpactLine(
+                  changeKcal: drafts.calories,
+                  projected: projected,
+                  rows: rows,
+                  dayLabel: _atDay == _today
+                      ? null
+                      : dayChipLabel(_atDay, DateTime.now()),
+                ),
+              );
+            }
             final nUnverified =
                 committed.where((e) => !e.isVerified).length +
                 _items.where((i) => i.logUnverified).length;
@@ -1103,6 +1194,43 @@ class _EntryScreenState extends State<EntryScreen> {
           },
         );
       },
+    );
+  }
+
+  /// C1: one line above the keyboard. The flag wraps to a second line when it
+  /// doesn't fit; nothing is cut off (LG-3).
+  Widget _collapsedImpact(ImpactLine line) {
+    final theme = Theme.of(context);
+    final error = TextStyle(color: theme.colorScheme.error);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border(top: BorderSide(color: theme.dividerColor)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Wrap(
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: line.lead),
+                TextSpan(
+                  text: line.calories,
+                  style: line.caloriesOver ? error : null,
+                ),
+                if (line.protein != null) TextSpan(text: ' · ${line.protein}'),
+              ],
+            ),
+            style: theme.textTheme.bodySmall,
+          ),
+          if (line.flag != null)
+            Text(
+              ' · ${line.flag}',
+              style: theme.textTheme.bodySmall?.merge(error),
+            ),
+        ],
+      ),
     );
   }
 
