@@ -1138,8 +1138,11 @@ class _EntryScreenState extends State<EntryScreen>
           builder: (context, cSnap) {
             final committed = cSnap.data ?? const <FoodEntry>[];
             final drafts = _draftTotals();
-            final projected = addDayTotals(sumEntries(committed), drafts);
+            final before = sumEntries(committed);
+            final projected = addDayTotals(before, drafts);
             final rows = buildMetricRowsFromTotals(projected, targets);
+            // C5: same targets, so the same metrics in the same order.
+            final rowsBefore = buildMetricRowsFromTotals(before, targets);
             if (_keyboardOpen) {
               return _collapsedImpact(
                 buildImpactLine(
@@ -1185,7 +1188,10 @@ class _EntryScreenState extends State<EntryScreen>
                       constraints: const BoxConstraints(maxHeight: 184),
                       child: ListView(
                         shrinkWrap: true,
-                        children: rows.map((r) => MetricBar(r)).toList(),
+                        children: [
+                          for (var i = 0; i < rows.length; i++)
+                            MetricBar(rows[i], before: rowsBefore[i].consumed),
+                        ],
                       ),
                     ),
                 ],
