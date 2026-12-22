@@ -31,8 +31,9 @@ final _aPrefix = RegExp(r'^(a|an)\s+', caseSensitive: false);
 /// Leading counting nouns / fillers that shouldn't reach the lookup query:
 /// "slices (of) white bread" -> "white bread", "of egg whites" -> "egg whites".
 final _fillerPrefix = RegExp(
-    r'^(?:(?:slices?|pieces?)\s+(?:of\s+)?|of\s+)',
-    caseSensitive: false);
+  r'^(?:(?:slices?|pieces?)\s+(?:of\s+)?|of\s+)',
+  caseSensitive: false,
+);
 
 String _stripLeadingFiller(String name) {
   final m = _fillerPrefix.firstMatch(name);

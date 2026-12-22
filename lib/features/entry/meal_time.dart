@@ -12,8 +12,8 @@ MealType defaultMealType(DateTime now) {
 
 /// Display label for a meal-type (UI only).
 String mealTypeLabel(MealType m) => switch (m) {
-      MealType.breakfast => 'Breakfast',
-      MealType.lunch => 'Lunch',
-      MealType.snack => 'Snack',
-      MealType.dinner => 'Dinner',
-    };
+  MealType.breakfast => 'Breakfast',
+  MealType.lunch => 'Lunch',
+  MealType.snack => 'Snack',
+  MealType.dinner => 'Dinner',
+};

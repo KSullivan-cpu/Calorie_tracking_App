@@ -16,9 +16,7 @@ class LookupOutcome {
   final List<FoodMatch> matches;
   final bool unreachable;
   const LookupOutcome(this.matches) : unreachable = false;
-  const LookupOutcome.unreachable()
-      : matches = const [],
-        unreachable = true;
+  const LookupOutcome.unreachable() : matches = const [], unreachable = true;
 }
 
 /// Search candidates for [name]. If the query returns nothing usable, retry
@@ -121,8 +119,10 @@ ItemFill fillFor({
     grams = resolveGramsFromMatch(match, qty, unit);
     if (produceCandidate != null) {
       if (produceConfirmed) {
-        final g = grams ?? produceRef.resolve(produceCandidate, qty, unit).grams;
-        if (g != null) setCups(produceCandidate.cls, g / produceCandidate.gramsPerCup);
+        final g =
+            grams ?? produceRef.resolve(produceCandidate, qty, unit).grams;
+        if (g != null)
+          setCups(produceCandidate.cls, g / produceCandidate.gramsPerCup);
       }
     } else if (grams != null) {
       final cc = categoryCups(match.foodCategory, match.description);

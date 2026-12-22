@@ -111,31 +111,31 @@ class DraftItem {
 
   /// A6: flags stack, one line each. Only "not reported" blocks commit.
   List<String> get flags => [
-        if (unitMismatch) 'Unit mismatch — adjust',
-        if (dishCheck) 'Dish — check match',
-        if (needsProduceConfirm) 'Counts as fruit/veggie? — check',
-        if (cupsEstimated && !logUnverified) 'Estimated cups — check',
-        if (sugarNotReported) 'Added sugar not reported',
-      ];
+    if (unitMismatch) 'Unit mismatch — adjust',
+    if (dishCheck) 'Dish — check match',
+    if (needsProduceConfirm) 'Counts as fruit/veggie? — check',
+    if (cupsEstimated && !logUnverified) 'Estimated cups — check',
+    if (sugarNotReported) 'Added sugar not reported',
+  ];
 
   bool get needsProduceConfirm =>
       produceCandidate != null && !produceConfirmed && !logUnverified;
 
   DraftItem({this.unit = FoodUnit.item, this.initiallyExpanded = true})
-      : candidates = const [],
-        selectedIndex = -1,
-        lastQty = 1;
+    : candidates = const [],
+      selectedIndex = -1,
+      lastQty = 1;
 
   List<TextEditingController> get valueCtls => [
-        calCtl,
-        proteinCtl,
-        carbsCtl,
-        fatsCtl,
-        fiberCtl,
-        sugarCtl,
-        fruitCtl,
-        veggieCtl,
-      ];
+    calCtl,
+    proteinCtl,
+    carbsCtl,
+    fatsCtl,
+    fiberCtl,
+    sugarCtl,
+    fruitCtl,
+    veggieCtl,
+  ];
 
   void dispose() {
     for (final c in [nameCtl, qtyCtl, ...valueCtls]) {

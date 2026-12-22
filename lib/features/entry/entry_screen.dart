@@ -18,11 +18,16 @@ import 'package:calorie_tracking_app/data/sync/drain.dart' show Drain;
 import 'package:calorie_tracking_app/features/dashboard/day_totals.dart';
 import 'package:calorie_tracking_app/features/dashboard/metric_bar.dart';
 import 'package:calorie_tracking_app/features/dashboard/unverified_note.dart';
+import 'package:calorie_tracking_app/features/editing/edit_format.dart';
+import 'package:calorie_tracking_app/features/editing/edit_window.dart';
+import 'package:calorie_tracking_app/features/editing/entry_time_dialog.dart';
 import 'package:calorie_tracking_app/features/entry/draft_item.dart';
 import 'package:calorie_tracking_app/features/entry/item_resolver.dart';
 import 'package:calorie_tracking_app/features/entry/meal_time.dart';
 import 'package:calorie_tracking_app/features/entry/parser.dart';
 import 'package:calorie_tracking_app/features/entry/rescale.dart';
+import 'package:calorie_tracking_app/features/fasting/fast_format.dart'
+    show fmtDayClock;
 import 'package:calorie_tracking_app/features/library/frequent_items_screen.dart';
 import 'package:calorie_tracking_app/features/library/save_to_library.dart';
 import 'package:calorie_tracking_app/features/library/saved_items_list.dart';
@@ -31,9 +36,17 @@ import 'package:calorie_tracking_app/features/library/saved_items_list.dart';
 /// impact panel + commit pinned at the bottom. The panel shows the *projected*
 /// day total (committed today + in-progress items), live, build-up vs stay-under
 /// (Decision 6); commit writes one Food entry per card, shared meal-type + ts.
+///
+/// Slice 5 (§3.2–§3.3): [day] pre-sets a past day (History "Add to this
+/// day"); a time option (default now, or the current clock time on [day])
+/// stamps the batch, re-sets the default meal by clock band, and switches
+/// the impact panel to that day's totals.
 class EntryScreen extends StatefulWidget {
   final String userId;
-  const EntryScreen({super.key, required this.userId});
+
+  /// Local-midnight day to log for; null = today.
+  final DateTime? day;
+  const EntryScreen({super.key, required this.userId, this.day});
 
   @override
   State<EntryScreen> createState() => _EntryScreenState();
@@ -44,22 +57,69 @@ class _EntryScreenState extends State<EntryScreen> {
 
   final _input = TextEditingController();
   List<DraftItem> _items = [];
-  late MealType _mealType = defaultMealType(DateTime.now());
+  late MealType _mealType = defaultMealType(_at);
   bool _parsing = false;
   bool _saving = false;
 
   late final DateTime _today;
-  late final Stream<List<FoodEntry>> _committedStream;
+  late Stream<List<FoodEntry>> _committedStream;
+  late DateTime _streamDay;
   late final Stream<PerUserTarget?> _targetsStream;
+
+  /// Slice 5 time option: null = default ([_defaultTime]).
+  DateTime? _time;
+
+  bool get _isPastDay => widget.day != null && widget.day != _today;
+
+  /// IC-3: now for today; the current clock time on a pre-set past day.
+  DateTime _defaultTime() {
+    final n = DateTime.now();
+    final d = widget.day;
+    if (d == null || !_isPastDayFor(d)) return n;
+    return DateTime(d.year, d.month, d.day, n.hour, n.minute);
+  }
+
+  bool _isPastDayFor(DateTime d) {
+    final n = DateTime.now();
+    return d != DateTime(n.year, n.month, n.day);
+  }
+
+  DateTime get _at => _time ?? _defaultTime();
+  DateTime get _atDay => DateTime(_at.year, _at.month, _at.day);
+
+  void _watchDay(DateTime day) {
+    _streamDay = day;
+    _committedStream = db.foodEntryDao.watchEntriesForDay(widget.userId, day);
+  }
 
   @override
   void initState() {
     super.initState();
     final n = DateTime.now();
     _today = DateTime(n.year, n.month, n.day);
-    _committedStream =
-        db.foodEntryDao.watchEntriesForDay(widget.userId, _today);
+    _watchDay(_atDay);
     _targetsStream = db.perUserTargetsDao.watchTargets(widget.userId);
+  }
+
+  /// Slice 5 §3.3: pick the batch time. Re-sets the default meal by clock
+  /// band (user can still override) and switches the panel's day.
+  Future<void> _pickTime() async {
+    final t = await pickEntryTime(
+      context,
+      title: 'Eaten at',
+      confirmLabel: 'OK',
+      initial: _at,
+      validate: (t, now) {
+        final e = checkNewTime(t, now);
+        return e == null ? null : editWindowErrorText(e);
+      },
+    );
+    if (t == null || !mounted) return;
+    setState(() {
+      _time = t;
+      _mealType = defaultMealType(t);
+      if (_atDay != _streamDay) _watchDay(_atDay);
+    });
   }
 
   @override
@@ -120,14 +180,22 @@ class _EntryScreenState extends State<EntryScreen> {
     }
     // A4/A5: cups follow the fill exactly (a new match can drop an estimate).
     item.fruitCtl.text = fill.fruitCups != null ? _fmt(fill.fruitCups!) : '';
-    item.veggieCtl.text =
-        fill.veggieCups != null ? _fmt(fill.veggieCups!) : '';
+    item.veggieCtl.text = fill.veggieCups != null ? _fmt(fill.veggieCups!) : '';
     item.cupsEstimated = fill.cupsEstimated;
     item.status = fill.status;
-    _anchor(item, exact: [
-      m?.calories, m?.proteinG, m?.carbsG, m?.fatsG,
-      m?.fiberG, m?.addedSugarG, fill.fruitCups, fill.veggieCups,
-    ]);
+    _anchor(
+      item,
+      exact: [
+        m?.calories,
+        m?.proteinG,
+        m?.carbsG,
+        m?.fatsG,
+        m?.fiberG,
+        m?.addedSugarG,
+        fill.fruitCups,
+        fill.veggieCups,
+      ],
+    );
   }
 
   // --- Addendum A2 / A3.3: match flags --------------------------------------
@@ -142,12 +210,14 @@ class _EntryScreenState extends State<EntryScreen> {
         : null;
     final name = item.nameCtl.text.trim();
     if (autoPick != null) {
-      item.dishCheck = autoPick &&
+      item.dishCheck =
+          autoPick &&
           m != null &&
           isMultiWord(name) &&
           !headNounMatch(m.description, name);
     }
-    item.sugarNotReported = m != null &&
+    item.sugarNotReported =
+        m != null &&
         item.source == ItemSource.fdc &&
         !item.logUnverified &&
         !m.reportsAddedSugar;
@@ -169,29 +239,29 @@ class _EntryScreenState extends State<EntryScreen> {
     final m = (idx >= 0 && idx < item.candidates.length)
         ? item.candidates[idx]
         : null;
-    final grams = (m != null ? resolveGramsFromMatch(m, qty, item.unit) : null) ??
+    final grams =
+        (m != null ? resolveGramsFromMatch(m, qty, item.unit) : null) ??
         produce.resolve(pe, qty, item.unit).grams;
     if (grams == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Set a cup or weight amount to count it'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Set a cup or weight amount to count it')),
+      );
       return;
     }
     setState(() {
       item.produceConfirmed = true;
-      final ctl =
-          pe.cls == ProduceClass.fruit ? item.fruitCtl : item.veggieCtl;
+      final ctl = pe.cls == ProduceClass.fruit ? item.fruitCtl : item.veggieCtl;
       ctl.text = _fmt(grams / pe.gramsPerCup);
       _reanchorAfterEdit(item, item.valueCtls.indexOf(ctl));
     });
   }
 
   void _confirmZeroSugar(DraftItem item) => setState(() {
-        item.sugarCtl.text = '0';
-        item.sugarNotReported = false;
-        final a = item.anchorValues;
-        if (a != null) a[5] = 0;
-      });
+    item.sugarCtl.text = '0';
+    item.sugarNotReported = false;
+    final a = item.anchorValues;
+    if (a != null) a[5] = 0;
+  });
 
   // --- Addendum A1: anchor-based rescale ---------------------------------
 
@@ -221,7 +291,8 @@ class _EntryScreenState extends State<EntryScreen> {
             anchorQty: item.anchorQty,
             anchorUnit: item.anchorUnit,
             qty: qty,
-            unit: item.unit);
+            unit: item.unit,
+          );
     final ctls = item.valueCtls;
     item.anchorValues = [
       for (var i = 0; i < ctls.length; i++)
@@ -277,10 +348,11 @@ class _EntryScreenState extends State<EntryScreen> {
       return;
     }
     final f = rescaleFactor(
-        anchorQty: item.anchorQty,
-        anchorUnit: item.anchorUnit,
-        qty: qty,
-        unit: item.unit);
+      anchorQty: item.anchorQty,
+      anchorUnit: item.anchorUnit,
+      qty: qty,
+      unit: item.unit,
+    );
     if (f != null) {
       setState(() {
         _writeScaled(item, f);
@@ -301,9 +373,10 @@ class _EntryScreenState extends State<EntryScreen> {
     final name = item.nameCtl.text.trim();
     // A card with a chosen FDC match re-sizes even if the first fill couldn't
     // size it (e.g. "1 item" of a packaged food -> switch to oz).
-    final hasMatch = item.selectedIndex >= 0 &&
-        item.selectedIndex < item.candidates.length;
-    final fromMatch = item.source == ItemSource.fdc ||
+    final hasMatch =
+        item.selectedIndex >= 0 && item.selectedIndex < item.candidates.length;
+    final fromMatch =
+        item.source == ItemSource.fdc ||
         hasMatch ||
         (item.source == ItemSource.manual && produce.match(name) != null);
     if (!item.valuesEdited && fromMatch) {
@@ -355,8 +428,7 @@ class _EntryScreenState extends State<EntryScreen> {
     );
     if (!mounted) return;
     // The user changed qty/unit again while this ran — that call wins.
-    if (item.unit != unit ||
-        double.tryParse(item.qtyCtl.text.trim()) != qty) {
+    if (item.unit != unit || double.tryParse(item.qtyCtl.text.trim()) != qty) {
       return;
     }
     setState(() {
@@ -402,8 +474,14 @@ class _EntryScreenState extends State<EntryScreen> {
       item.unitMismatch = true;
     }
     final vals = [
-      v.calories, v.proteinG, v.carbsG, v.fatsG,
-      v.fiberG, v.addedSugarG, v.fruitCups, v.veggieCups,
+      v.calories,
+      v.proteinG,
+      v.carbsG,
+      v.fatsG,
+      v.fiberG,
+      v.addedSugarG,
+      v.fruitCups,
+      v.veggieCups,
     ];
     final ctls = item.valueCtls;
     for (var i = 0; i < ctls.length; i++) {
@@ -428,54 +506,58 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   PortionValues _valuesOf(DraftItem i) => PortionValues(
-        calories: _d(i.calCtl),
-        proteinG: _d(i.proteinCtl),
-        carbsG: _d(i.carbsCtl),
-        fatsG: _d(i.fatsCtl),
-        fiberG: _d(i.fiberCtl),
-        addedSugarG: _d(i.sugarCtl),
-        fruitCups: _d(i.fruitCtl),
-        veggieCups: _d(i.veggieCtl),
-      );
+    calories: _d(i.calCtl),
+    proteinG: _d(i.proteinCtl),
+    carbsG: _d(i.carbsCtl),
+    fatsG: _d(i.fatsCtl),
+    fiberG: _d(i.fiberCtl),
+    addedSugarG: _d(i.sugarCtl),
+    fruitCups: _d(i.fruitCtl),
+    veggieCups: _d(i.veggieCtl),
+  );
 
   /// Local tiers (saved, then cache). True if one resolved the item.
   Future<bool> _resolveLocal(DraftItem item, String name) async {
     final saved = await db.savedItemDao.findByName(widget.userId, name);
     if (saved != null) {
       item.cacheRow = null;
-      _fillFromStored(item,
-          baseQty: saved.quantity,
-          baseUnit: saved.unit,
-          v: PortionValues(
-            calories: saved.calories,
-            proteinG: saved.proteinG,
-            carbsG: saved.carbsG,
-            fatsG: saved.fatsG,
-            fiberG: saved.fiberG,
-            addedSugarG: saved.addedSugarG,
-            fruitCups: saved.fruitCups,
-            veggieCups: saved.veggieCups,
-          ),
-          source: ItemSource.saved);
+      _fillFromStored(
+        item,
+        baseQty: saved.quantity,
+        baseUnit: saved.unit,
+        v: PortionValues(
+          calories: saved.calories,
+          proteinG: saved.proteinG,
+          carbsG: saved.carbsG,
+          fatsG: saved.fatsG,
+          fiberG: saved.fiberG,
+          addedSugarG: saved.addedSugarG,
+          fruitCups: saved.fruitCups,
+          veggieCups: saved.veggieCups,
+        ),
+        source: ItemSource.saved,
+      );
       return true;
     }
     final cached = await db.lookupCacheDao.findByName(widget.userId, name);
     if (cached != null) {
       item.cacheRow = cached;
-      _fillFromStored(item,
-          baseQty: cached.quantity,
-          baseUnit: cached.unit,
-          v: PortionValues(
-            calories: cached.calories,
-            proteinG: cached.proteinG,
-            carbsG: cached.carbsG,
-            fatsG: cached.fatsG,
-            fiberG: cached.fiberG,
-            addedSugarG: cached.addedSugarG,
-            fruitCups: cached.fruitCups,
-            veggieCups: cached.veggieCups,
-          ),
-          source: ItemSource.frequent);
+      _fillFromStored(
+        item,
+        baseQty: cached.quantity,
+        baseUnit: cached.unit,
+        v: PortionValues(
+          calories: cached.calories,
+          proteinG: cached.proteinG,
+          carbsG: cached.carbsG,
+          fatsG: cached.fatsG,
+          fiberG: cached.fiberG,
+          addedSugarG: cached.addedSugarG,
+          fruitCups: cached.fruitCups,
+          veggieCups: cached.veggieCups,
+        ),
+        source: ItemSource.frequent,
+      );
       return true;
     }
     return false;
@@ -501,15 +583,18 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   void _unmarkSave(DraftItem item) => setState(() {
-        item.saveToLibrary = false;
-        item.saveName = null;
-        item.replaces = null;
-      });
+    item.saveToLibrary = false;
+    item.saveName = null;
+    item.replaces = null;
+  });
 
   /// Parse-time resolve runs the full tier order. A user-initiated 🔍 re-search
   /// ([preserveOnFailure]) goes straight to FDC — it's an explicit "look this
   /// up online", e.g. to replace a Frequent match (FSD §4 "row exists").
-  Future<void> _resolve(DraftItem item, {bool preserveOnFailure = false}) async {
+  Future<void> _resolve(
+    DraftItem item, {
+    bool preserveOnFailure = false,
+  }) async {
     final name = item.nameCtl.text.trim();
     if (name.isEmpty) return;
     if (!preserveOnFailure && await _resolveLocal(item, name)) {
@@ -530,11 +615,15 @@ class _EntryScreenState extends State<EntryScreen> {
     // fill: keep candidates, selection, field values, and status as they were.
     if (candidates.isEmpty && preserveOnFailure) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(outcome.unreachable
-              ? 'FDC unavailable — kept previous values'
-              : 'No results — kept previous match'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              outcome.unreachable
+                  ? 'FDC unavailable — kept previous values'
+                  : 'No results — kept previous match',
+            ),
+          ),
+        );
       }
       return;
     }
@@ -633,14 +722,14 @@ class _EntryScreenState extends State<EntryScreen> {
   /// B hybrid: the switch on an unreachable card. On -> values cleared (counts
   /// as zero) and any library save un-marked (nothing to save). Off -> manual.
   void _setUnverified(DraftItem item, bool on) => setState(() {
-        item.logUnverified = on;
-        if (on) {
-          _clearValues(item);
-          item.saveToLibrary = false;
-          item.saveName = null;
-          item.replaces = null;
-        }
-      });
+    item.logUnverified = on;
+    if (on) {
+      _clearValues(item);
+      item.saveToLibrary = false;
+      item.saveName = null;
+      item.replaces = null;
+    }
+  });
 
   void _addItem() => setState(() => _items.add(DraftItem()));
 
@@ -651,28 +740,30 @@ class _EntryScreenState extends State<EntryScreen> {
     final d = DraftItem(unit: s.unit, initiallyExpanded: false);
     d.nameCtl.text = s.name;
     d.hasQty = false; // -> base portion
-    _fillFromStored(d,
-        baseQty: s.quantity,
-        baseUnit: s.unit,
-        v: PortionValues(
-          calories: s.calories,
-          proteinG: s.proteinG,
-          carbsG: s.carbsG,
-          fatsG: s.fatsG,
-          fiberG: s.fiberG,
-          addedSugarG: s.addedSugarG,
-          fruitCups: s.fruitCups,
-          veggieCups: s.veggieCups,
-        ),
-        source: ItemSource.saved);
+    _fillFromStored(
+      d,
+      baseQty: s.quantity,
+      baseUnit: s.unit,
+      v: PortionValues(
+        calories: s.calories,
+        proteinG: s.proteinG,
+        carbsG: s.carbsG,
+        fatsG: s.fatsG,
+        fiberG: s.fiberG,
+        addedSugarG: s.addedSugarG,
+        fruitCups: s.fruitCups,
+        veggieCups: s.veggieCups,
+      ),
+      source: ItemSource.saved,
+    );
     setState(() => _items.add(d));
   }
 
   Future<void> _pickFromLibrary() => SavedItemsList.showPickSheet(
-        context,
-        userId: widget.userId,
-        onPick: _addSaved,
-      );
+    context,
+    userId: widget.userId,
+    onPick: _addSaved,
+  );
 
   void _removeItem(DraftItem item) {
     setState(() => _items.remove(item));
@@ -680,11 +771,14 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   Future<void> _commitAll() async {
-    final valid =
-        _items.where((i) => i.nameCtl.text.trim().isNotEmpty).toList();
+    final valid = _items
+        .where((i) => i.nameCtl.text.trim().isNotEmpty)
+        .toList();
     if (valid.isEmpty) return;
 
-    final ts = DateTime.now(); // shared across the batch
+    // Shared across the batch: the picked time, the pre-set day's default,
+    // or now (Slice 5 §3.3).
+    final ts = _time ?? (_isPastDay ? _defaultTime() : DateTime.now());
     // Soft-commit (FSD §4): unverified cards write is_verified=false with all
     // values zero; they enter the Needs-attention queue at commit (G1a).
     double valOrZero(DraftItem i, TextEditingController c) =>
@@ -700,103 +794,126 @@ class _EntryScreenState extends State<EntryScreen> {
           i.openRev++;
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Added sugar not reported on ${missing.length} '
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Added sugar not reported on ${missing.length} '
             'item${missing.length == 1 ? '' : 's'} — enter a value or '
-            'confirm 0'),
-      ));
+            'confirm 0',
+          ),
+        ),
+      );
       return;
     }
     final companions = valid
-        .map((i) => FoodEntriesCompanion.insert(
-              userId: widget.userId,
-              name: i.nameCtl.text.trim(),
-              mealType: _mealType,
-              quantity: double.tryParse(i.qtyCtl.text.trim()) ?? 1,
-              unit: i.unit,
-              entryTimestamp: ts,
-              calories: Value(valOrZero(i, i.calCtl)),
-              proteinG: Value(valOrZero(i, i.proteinCtl)),
-              carbsG: Value(valOrZero(i, i.carbsCtl)),
-              fatsG: Value(valOrZero(i, i.fatsCtl)),
-              fiberG: Value(valOrZero(i, i.fiberCtl)),
-              addedSugarG: Value(valOrZero(i, i.sugarCtl)),
-              fruitCups: Value(valOrZero(i, i.fruitCtl)),
-              veggieCups: Value(valOrZero(i, i.veggieCtl)),
-              isVerified: Value(!i.logUnverified),
-            ))
+        .map(
+          (i) => FoodEntriesCompanion.insert(
+            userId: widget.userId,
+            name: i.nameCtl.text.trim(),
+            mealType: _mealType,
+            quantity: double.tryParse(i.qtyCtl.text.trim()) ?? 1,
+            unit: i.unit,
+            entryTimestamp: ts,
+            calories: Value(valOrZero(i, i.calCtl)),
+            proteinG: Value(valOrZero(i, i.proteinCtl)),
+            carbsG: Value(valOrZero(i, i.carbsCtl)),
+            fatsG: Value(valOrZero(i, i.fatsCtl)),
+            fiberG: Value(valOrZero(i, i.fiberCtl)),
+            addedSugarG: Value(valOrZero(i, i.sugarCtl)),
+            fruitCups: Value(valOrZero(i, i.fruitCtl)),
+            veggieCups: Value(valOrZero(i, i.veggieCtl)),
+            isVerified: Value(!i.logUnverified),
+          ),
+        )
         .toList();
     final nUnverified = valid.where((i) => i.logUnverified).length;
     for (final i in valid) {
-      debugPrint('Commit item "${i.nameCtl.text.trim()}": '
-          'source=${i.source.name} unreachable=${i.unreachable} '
-          'logUnverified=${i.logUnverified}');
+      debugPrint(
+        'Commit item "${i.nameCtl.text.trim()}": '
+        'source=${i.source.name} unreachable=${i.unreachable} '
+        'logUnverified=${i.logUnverified}',
+      );
     }
     debugPrint('Commit: ${valid.length} item(s), $nUnverified soft-committed');
 
     setState(() => _saving = true);
     // One transaction: entries (+ outbox) and cache writes (FSD §4 "On
     // commit"; Stage 4 D4). Counts bump only here, never at lookup.
-    await db.transaction(() async {
-      await db.foodEntryDao.insertEntries(companions);
-      for (final i in valid) {
-        if (i.logUnverified) continue; // never cached or saved (G6)
-        final name = i.nameCtl.text.trim();
-        final qty = double.tryParse(i.qtyCtl.text.trim()) ?? 1;
-        switch (i.source) {
-          case ItemSource.fdc:
-            final m = (i.selectedIndex >= 0 &&
-                    i.selectedIndex < i.candidates.length)
-                ? i.candidates[i.selectedIndex]
-                : null;
-            await db.lookupCacheDao.recordFdcCommit(
-              userId: widget.userId,
-              name: name,
-              quantity: qty,
-              unit: i.unit,
-              values: _valuesOf(i),
-              sourceRef: m?.sourceId == null ? null : 'fdc:${m!.sourceId}',
-            );
-          case ItemSource.frequent:
-            if (i.cacheRow != null) {
-              await db.lookupCacheDao.recordFrequentUse(
-                i.cacheRow!,
+    try {
+      await db.transaction(() async {
+        await db.foodEntryDao.insertEntries(companions);
+        for (final i in valid) {
+          if (i.logUnverified) continue; // never cached or saved (G6)
+          final name = i.nameCtl.text.trim();
+          final qty = double.tryParse(i.qtyCtl.text.trim()) ?? 1;
+          switch (i.source) {
+            case ItemSource.fdc:
+              final m =
+                  (i.selectedIndex >= 0 &&
+                      i.selectedIndex < i.candidates.length)
+                  ? i.candidates[i.selectedIndex]
+                  : null;
+              await db.lookupCacheDao.recordFdcCommit(
+                userId: widget.userId,
+                name: name,
                 quantity: qty,
                 unit: i.unit,
-                editedValues: i.valuesEdited ? _valuesOf(i) : null,
+                values: _valuesOf(i),
+                sourceRef: m?.sourceId == null ? null : 'fdc:${m!.sourceId}',
               );
-            }
-          case ItemSource.saved:
-          case ItemSource.manual:
-            break; // not cached (G6)
-        }
+            case ItemSource.frequent:
+              if (i.cacheRow != null) {
+                await db.lookupCacheDao.recordFrequentUse(
+                  i.cacheRow!,
+                  quantity: qty,
+                  unit: i.unit,
+                  editedValues: i.valuesEdited ? _valuesOf(i) : null,
+                );
+              }
+            case ItemSource.saved:
+            case ItemSource.manual:
+              break; // not cached (G6)
+          }
 
-        // Save to library (FSD §3.1): as logged; Replace = soft-delete the
-        // existing item + insert (G5). Re-checked here so a same-name save
-        // earlier in this batch is replaced too. Each write enqueued.
-        if (i.saveToLibrary) {
-          final saveName = (i.saveName ?? name).trim();
-          final existing =
-              await db.savedItemDao.findByName(widget.userId, saveName);
-          if (existing != null) await db.savedItemDao.softDelete(existing);
-          final v = _valuesOf(i);
-          await db.savedItemDao.insertItem(SavedItemsCompanion.insert(
-            userId: widget.userId,
-            name: saveName,
-            quantity: qty,
-            unit: i.unit,
-            calories: Value(v.calories),
-            proteinG: Value(v.proteinG),
-            carbsG: Value(v.carbsG),
-            fatsG: Value(v.fatsG),
-            fiberG: Value(v.fiberG),
-            addedSugarG: Value(v.addedSugarG),
-            fruitCups: Value(v.fruitCups),
-            veggieCups: Value(v.veggieCups),
-          ));
+          // Save to library (FSD §3.1): as logged; Replace = soft-delete the
+          // existing item + insert (G5). Re-checked here so a same-name save
+          // earlier in this batch is replaced too. Each write enqueued.
+          if (i.saveToLibrary) {
+            final saveName = (i.saveName ?? name).trim();
+            final existing = await db.savedItemDao.findByName(
+              widget.userId,
+              saveName,
+            );
+            if (existing != null) await db.savedItemDao.softDelete(existing);
+            final v = _valuesOf(i);
+            await db.savedItemDao.insertItem(
+              SavedItemsCompanion.insert(
+                userId: widget.userId,
+                name: saveName,
+                quantity: qty,
+                unit: i.unit,
+                calories: Value(v.calories),
+                proteinG: Value(v.proteinG),
+                carbsG: Value(v.carbsG),
+                fatsG: Value(v.fatsG),
+                fiberG: Value(v.fiberG),
+                addedSugarG: Value(v.addedSugarG),
+                fruitCups: Value(v.fruitCups),
+                veggieCups: Value(v.veggieCups),
+              ),
+            );
+          }
         }
-      }
-    });
+      });
+    } on EditWindowException catch (e) {
+      // Screen left open past the window edge (Slice 5 E9): nothing written.
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(editWindowErrorText(e.error))));
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
   }
@@ -805,7 +922,11 @@ class _EntryScreenState extends State<EntryScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Log food'),
+        title: Text(
+          _isPastDay
+              ? 'Log food · ${dayChipLabel(widget.day!, DateTime.now())}'
+              : 'Log food',
+        ),
         actions: [
           IconButton(
             tooltip: 'Saved items',
@@ -815,9 +936,11 @@ class _EntryScreenState extends State<EntryScreen> {
           IconButton(
             tooltip: 'Frequent items',
             icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => FrequentItemsScreen(userId: widget.userId),
-            )),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => FrequentItemsScreen(userId: widget.userId),
+              ),
+            ),
           ),
         ],
       ),
@@ -849,10 +972,12 @@ class _EntryScreenState extends State<EntryScreen> {
                           isDense: true,
                         ),
                         items: MealType.values
-                            .map((m) => DropdownMenuItem(
-                                  value: m,
-                                  child: Text(mealTypeLabel(m)),
-                                ))
+                            .map(
+                              (m) => DropdownMenuItem(
+                                value: m,
+                                child: Text(mealTypeLabel(m)),
+                              ),
+                            )
                             .toList(),
                         onChanged: (m) =>
                             setState(() => _mealType = m ?? _mealType),
@@ -865,13 +990,24 @@ class _EntryScreenState extends State<EntryScreen> {
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child:
-                                  CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.playlist_add),
                       label: const Text('Parse'),
                     ),
                   ],
+                ),
+                // Slice 5 §3.3 time option.
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: _pickTime,
+                    icon: const Icon(Icons.schedule, size: 18),
+                    label: Text(
+                      _time == null && !_isPastDay ? 'Now' : fmtDayClock(_at),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -920,12 +1056,14 @@ class _EntryScreenState extends State<EntryScreen> {
           stream: _committedStream,
           builder: (context, cSnap) {
             final committed = cSnap.data ?? const <FoodEntry>[];
-            final projected =
-                addDayTotals(sumEntries(committed), _draftTotals());
+            final projected = addDayTotals(
+              sumEntries(committed),
+              _draftTotals(),
+            );
             final rows = buildMetricRowsFromTotals(projected, targets);
             final nUnverified =
                 committed.where((e) => !e.isVerified).length +
-                    _items.where((i) => i.logUnverified).length;
+                _items.where((i) => i.logUnverified).length;
             return Container(
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
@@ -938,14 +1076,19 @@ class _EntryScreenState extends State<EntryScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Projected today',
-                      style: Theme.of(context).textTheme.labelMedium),
-                  if (nUnverified > 0)
-                    UnverifiedNote(count: nUnverified),
+                  Text(
+                    _atDay == _today
+                        ? 'Projected today'
+                        : 'Projected ${dayChipLabel(_atDay, DateTime.now())}',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  if (nUnverified > 0) UnverifiedNote(count: nUnverified),
                   const SizedBox(height: 4),
                   if (rows.isEmpty)
-                    Text('No tracked metrics',
-                        style: Theme.of(context).textTheme.bodySmall)
+                    Text(
+                      'No tracked metrics',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    )
                   else
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 184),
@@ -984,21 +1127,28 @@ class _EntryScreenState extends State<EntryScreen> {
         initiallyExpanded: item.initiallyExpanded || item.forceOpen,
         tilePadding: const EdgeInsets.symmetric(horizontal: 12),
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        title: Text(name.isEmpty ? '(unnamed)' : name,
-            maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(
+          name.isEmpty ? '(unnamed)' : name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(summary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              summary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             // A6: flags stack, one line each
             for (final f in item.flags)
-              Text('⚠ $f',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      )),
+              Text(
+                '⚠ $f',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
           ],
         ),
         children: [
@@ -1034,8 +1184,9 @@ class _EntryScreenState extends State<EntryScreen> {
                 width: 80,
                 child: TextField(
                   controller: item.qtyCtl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Qty',
                     border: OutlineInputBorder(),
@@ -1052,7 +1203,8 @@ class _EntryScreenState extends State<EntryScreen> {
                   // keyed on unit so a saved/cache fill that changes the unit
                   // (no-qty base portion, G4 mismatch) re-renders the field
                   key: ValueKey(
-                      '${identityHashCode(item)}-${item.unit.name}-${item.unitRev}'),
+                    '${identityHashCode(item)}-${item.unit.name}-${item.unitRev}',
+                  ),
                   initialValue: item.unit,
                   decoration: const InputDecoration(
                     labelText: 'Unit',
@@ -1060,8 +1212,9 @@ class _EntryScreenState extends State<EntryScreen> {
                     isDense: true,
                   ),
                   items: FoodUnit.values
-                      .map((u) =>
-                          DropdownMenuItem(value: u, child: Text(u.name)))
+                      .map(
+                        (u) => DropdownMenuItem(value: u, child: Text(u.name)),
+                      )
                       .toList(),
                   onChanged: (u) {
                     if (u == null || u == item.unit) return;
@@ -1097,11 +1250,25 @@ class _EntryScreenState extends State<EntryScreen> {
             ),
           ],
           const SizedBox(height: 8),
-          _pair(item, item.calCtl, 'Calories', 'kcal', item.proteinCtl,
-              'Protein', 'g'),
+          _pair(
+            item,
+            item.calCtl,
+            'Calories',
+            'kcal',
+            item.proteinCtl,
+            'Protein',
+            'g',
+          ),
           _pair(item, item.carbsCtl, 'Carbs', 'g', item.fatsCtl, 'Fats', 'g'),
-          _pair(item, item.fiberCtl, 'Fiber', 'g', item.sugarCtl,
-              'Added sugar', 'g'),
+          _pair(
+            item,
+            item.fiberCtl,
+            'Fiber',
+            'g',
+            item.sugarCtl,
+            'Added sugar',
+            'g',
+          ),
           if (item.sugarNotReported)
             Align(
               alignment: Alignment.centerRight,
@@ -1110,17 +1277,26 @@ class _EntryScreenState extends State<EntryScreen> {
                 child: const Text('Added sugar not reported — Confirm 0'),
               ),
             ),
-          _pair(item, item.fruitCtl, 'Fruit', 'cups', item.veggieCtl,
-              'Veggies', 'cups'),
+          _pair(
+            item,
+            item.fruitCtl,
+            'Fruit',
+            'cups',
+            item.veggieCtl,
+            'Veggies',
+            'cups',
+          ),
           // A4: contains-only produce word — cups count only once confirmed.
           if (item.needsProduceConfirm)
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: () => _confirmProduce(item),
-                child: Text('Count as '
-                    '${item.produceCandidate!.cls == ProduceClass.fruit ? 'fruit' : 'veggie'}'
-                    ' (${item.produceCandidate!.name})'),
+                child: Text(
+                  'Count as '
+                  '${item.produceCandidate!.cls == ProduceClass.fruit ? 'fruit' : 'veggie'}'
+                  ' (${item.produceCandidate!.name})',
+                ),
               ),
             ),
           // D5: an edited Frequent card offers one-tap promotion (never auto).
@@ -1141,26 +1317,29 @@ class _EntryScreenState extends State<EntryScreen> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               title: const Text('Log as unverified'),
-              subtitle: Text(item.logUnverified
-                  ? 'Counted as zero until you review it in Needs attention'
-                  : 'Logging the values you entered'),
+              subtitle: Text(
+                item.logUnverified
+                    ? 'Counted as zero until you review it in Needs attention'
+                    : 'Logging the values you entered',
+              ),
               value: item.logUnverified,
               onChanged: (on) => _setUnverified(item, on),
             ),
           if (!item.logUnverified)
-          CheckboxListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('Save to library'),
-            subtitle: item.saveToLibrary
-                ? Text('as "${item.saveName}"'
-                    '${item.replaces != null ? ' · replaces existing' : ''}')
-                : null,
-            value: item.saveToLibrary,
-            onChanged: (v) =>
-                v == true ? _markSave(item) : _unmarkSave(item),
-          ),
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Save to library'),
+              subtitle: item.saveToLibrary
+                  ? Text(
+                      'as "${item.saveName}"'
+                      '${item.replaces != null ? ' · replaces existing' : ''}',
+                    )
+                  : null,
+              value: item.saveToLibrary,
+              onChanged: (v) => v == true ? _markSave(item) : _unmarkSave(item),
+            ),
         ],
       ),
     );
@@ -1174,51 +1353,52 @@ class _EntryScreenState extends State<EntryScreen> {
     TextEditingController b,
     String bLabel,
     String bUnit,
-  ) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Expanded(child: _num(item, a, aLabel, aUnit)),
-            const SizedBox(width: 8),
-            Expanded(child: _num(item, b, bLabel, bUnit)),
-          ],
-        ),
-      );
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Expanded(child: _num(item, a, aLabel, aUnit)),
+        const SizedBox(width: 8),
+        Expanded(child: _num(item, b, bLabel, bUnit)),
+      ],
+    ),
+  );
 
-  Widget _num(DraftItem item, TextEditingController c, String label,
-          String unit) =>
-      TextField(
-        controller: c,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(
-          labelText: label,
-          suffixText: unit,
-          hintText: (c == item.sugarCtl && item.sugarNotReported)
-              ? 'not reported'
-              : null,
-          border: const OutlineInputBorder(),
-          isDense: true,
-        ),
-        onChanged: (t) => setState(() {
-          item.valuesEdited = true;
-          _reanchorAfterEdit(item, item.valueCtls.indexOf(c)); // A1
-          // A3.3: typing an added-sugar value clears "not reported".
-          if (c == item.sugarCtl && t.trim().isNotEmpty) {
-            item.sugarNotReported = false;
-          }
-          // A4/A5: a typed cup value is the user's call — clears the checks.
-          if ((c == item.fruitCtl || c == item.veggieCtl) &&
-              t.trim().isNotEmpty) {
-            item.produceConfirmed = true;
-            item.cupsEstimated = false;
-          }
-          // B hybrid: typing a value = manual entry -> switch off.
-          if (item.logUnverified && t.trim().isNotEmpty) {
-            item.logUnverified = false;
-          }
-        }),
-      );
+  Widget _num(
+    DraftItem item,
+    TextEditingController c,
+    String label,
+    String unit,
+  ) => TextField(
+    controller: c,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(
+      labelText: label,
+      suffixText: unit,
+      hintText: (c == item.sugarCtl && item.sugarNotReported)
+          ? 'not reported'
+          : null,
+      border: const OutlineInputBorder(),
+      isDense: true,
+    ),
+    onChanged: (t) => setState(() {
+      item.valuesEdited = true;
+      _reanchorAfterEdit(item, item.valueCtls.indexOf(c)); // A1
+      // A3.3: typing an added-sugar value clears "not reported".
+      if (c == item.sugarCtl && t.trim().isNotEmpty) {
+        item.sugarNotReported = false;
+      }
+      // A4/A5: a typed cup value is the user's call — clears the checks.
+      if ((c == item.fruitCtl || c == item.veggieCtl) && t.trim().isNotEmpty) {
+        item.produceConfirmed = true;
+        item.cupsEstimated = false;
+      }
+      // B hybrid: typing a value = manual entry -> switch off.
+      if (item.logUnverified && t.trim().isNotEmpty) {
+        item.logUnverified = false;
+      }
+    }),
+  );
 }
 
 // "Save to library" name dialog moved to library/save_to_library.dart (4f).
