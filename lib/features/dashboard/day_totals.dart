@@ -47,6 +47,24 @@ class DayTotals {
 
 const double _kcalPerGramCarbs = 4;
 const double _kcalPerGramFats = 9;
+const double _kcalPerGramProtein = 4;
+
+/// Addendum B (B1): each macro's share of the day's macro calories
+/// (carbs·4 + fats·9 + protein·4), so the three always total 100%. No macro
+/// grams -> all 0. The ONE place these are computed: Today, the impact panel,
+/// History, Week and Month all read from here.
+({double carbs, double fats, double protein}) macroShares(DayTotals s) {
+  final carbs = s.carbsG * _kcalPerGramCarbs;
+  final fats = s.fatsG * _kcalPerGramFats;
+  final protein = s.proteinG * _kcalPerGramProtein;
+  final total = carbs + fats + protein;
+  if (total <= 0) return (carbs: 0, fats: 0, protein: 0);
+  return (
+    carbs: carbs / total * 100,
+    fats: fats / total * 100,
+    protein: protein / total * 100,
+  );
+}
 
 /// Stored nutrient values are absolute for the logged portion, so a day total
 /// is a plain column sum (Architecture §1 Decision 8).
@@ -99,11 +117,10 @@ List<MetricRow> buildMetricRows(List<FoodEntry> entries, PerUserTarget? t) =>
     buildMetricRowsFromTotals(sumEntries(entries), t);
 
 /// Same, but from already-summed totals (used by the projected impact panel).
-/// carbs%/fats% computed live against total calories; their limit % reverse-
-/// derived from the frozen gram limit + calorie target (B1).
+/// carbs%/fats% are shares of macro calories ([macroShares]); their limit %
+/// is reverse-derived from the frozen gram limit + calorie target.
 List<MetricRow> buildMetricRowsFromTotals(DayTotals s, PerUserTarget? t) {
-  double pctOfCalories(double grams, double kcalPerGram) =>
-      s.calories > 0 ? (grams * kcalPerGram / s.calories) * 100 : 0;
+  final shares = macroShares(s);
 
   double? limitPct(double? limitGrams, double kcalPerGram) {
     final cal = t?.calorieTarget;
@@ -149,14 +166,14 @@ List<MetricRow> buildMetricRowsFromTotals(DayTotals s, PerUserTarget? t) {
     ),
     MetricRow(
       label: 'Carbs',
-      consumed: pctOfCalories(s.carbsG, _kcalPerGramCarbs),
+      consumed: shares.carbs,
       target: limitPct(t?.carbsLimitG, _kcalPerGramCarbs),
       unit: '% of cals',
       kind: MetricKind.stayUnder,
     ),
     MetricRow(
       label: 'Fats',
-      consumed: pctOfCalories(s.fatsG, _kcalPerGramFats),
+      consumed: shares.fats,
       target: limitPct(t?.fatsLimitG, _kcalPerGramFats),
       unit: '% of cals',
       kind: MetricKind.stayUnder,

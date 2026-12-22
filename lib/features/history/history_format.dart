@@ -3,6 +3,8 @@
 library;
 
 import 'package:calorie_tracking_app/data/app_database.dart';
+import 'package:calorie_tracking_app/features/dashboard/day_totals.dart'
+    show macroShares;
 import 'package:calorie_tracking_app/features/history/history_data.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 import 'package:calorie_tracking_app/features/weight/weight_format.dart';
@@ -69,7 +71,8 @@ class TotalLine {
 /// H2 expanded totals: the 8 food metrics (Today's order — build-up, then
 /// stay-under), then water, supplements, weight. Food lines only on a counted
 /// day. Targeted metrics show "value / target"; carbs and fats are % of
-/// calories, as on Today. Met marks only on completed days (§4.1).
+/// macro calories (Addendum B), the same numbers as on Today. Met marks only
+/// on completed days (§4.1).
 List<TotalLine> expandedTotals(HistoryDay h, PerUserTarget? t, DateTime today) {
   final lines = <TotalLine>[];
   final score = scoreDay(h.day, h.input, t, today);
@@ -88,8 +91,7 @@ List<TotalLine> expandedTotals(HistoryDay h, PerUserTarget? t, DateTime today) {
 
   if (h.input.counted) {
     final s = h.input.totals;
-    double pct(double g, double kcalPerG) =>
-        s.calories > 0 ? g * kcalPerG / s.calories * 100 : 0;
+    final shares = macroShares(s);
     // [label, value, unit] in Today's order.
     final food = <(String, double, String)>[
       ('Fruit', s.fruitCups, 'cups'),
@@ -97,8 +99,8 @@ List<TotalLine> expandedTotals(HistoryDay h, PerUserTarget? t, DateTime today) {
       ('Protein', s.proteinG, 'g'),
       ('Fiber', s.fiberG, 'g'),
       ('Added sugar', s.addedSugarG, 'g'),
-      ('Carbs', pct(s.carbsG, 4).roundToDouble(), '% of cals'),
-      ('Fats', pct(s.fatsG, 9).roundToDouble(), '% of cals'),
+      ('Carbs', shares.carbs.roundToDouble(), '% of cals'),
+      ('Fats', shares.fats.roundToDouble(), '% of cals'),
       ('Calories', s.calories.roundToDouble(), 'kcal'),
     ];
     for (final (label, v, unit) in food) {
