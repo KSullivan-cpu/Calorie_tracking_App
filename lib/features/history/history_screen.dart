@@ -4,15 +4,21 @@ import 'package:calorie_tracking_app/core/bootstrap.dart';
 import 'package:calorie_tracking_app/data/app_database.dart';
 import 'package:calorie_tracking_app/data/daos/supplement_entry_dao.dart';
 import 'package:calorie_tracking_app/data/sync/outbox.dart';
+import 'package:calorie_tracking_app/features/editing/edit_format.dart'
+    show dayChipLabel;
+import 'package:calorie_tracking_app/features/editing/edit_window.dart';
+import 'package:calorie_tracking_app/features/entry/entry_screen.dart';
 import 'package:calorie_tracking_app/features/fasting/fast_days.dart';
 import 'package:calorie_tracking_app/features/history/history_data.dart';
 import 'package:calorie_tracking_app/features/history/history_entries.dart';
 import 'package:calorie_tracking_app/features/history/history_format.dart';
+import 'package:calorie_tracking_app/features/quicklog/quick_log_screen.dart';
 import 'package:calorie_tracking_app/features/stats/day_stats.dart';
 
 /// Slice 4 FSD §3.5 — History tab. Continuous scroll, most-recent-first,
 /// last 7 days; "Load 7 more days" extends the range (H1). Slice 5: rows
-/// inside the editable window expand to Edit / Delete (history_entries).
+/// inside the editable window expand to Edit / Delete (history_entries), and
+/// an expanded day inside the window offers "Add to this day" (§3.2).
 /// Stage 4b compact headers · 4c expand · 4d entries · 4e markers.
 class HistoryScreen extends StatefulWidget {
   final String userId;
@@ -141,6 +147,49 @@ class _HistoryScreenState extends State<HistoryScreen>
     _openStreams();
   });
 
+  /// Slice 5 §3.2: choose Log food or Quick log, opened pre-set to [day].
+  /// The DAOs re-check the window, so a day that ages out is still refused.
+  Future<void> _addToDay(DateTime day) async {
+    final screen = await showModalBottomSheet<Widget>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Add to ${dayChipLabel(day, DateTime.now())}',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add),
+              title: const Text('Log food'),
+              onTap: () => Navigator.of(
+                ctx,
+              ).pop(EntryScreen(userId: widget.userId, day: day)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.water_drop_outlined),
+              title: const Text('Quick log'),
+              onTap: () => Navigator.of(
+                ctx,
+              ).pop(QuickLogScreen(userId: widget.userId, day: day)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (screen == null || !mounted) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => screen));
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Set<String>>(
@@ -218,6 +267,7 @@ class _HistoryScreenState extends State<HistoryScreen>
               ? _expanded.remove(d.day)
               : _expanded.add(d.day),
         ),
+        onAdd: () => _addToDay(d.day),
       );
     }
 
@@ -237,6 +287,7 @@ class _DayHeader extends StatelessWidget {
   final bool expanded;
   final bool highlighted;
   final VoidCallback onTap;
+  final VoidCallback onAdd;
   const _DayHeader({
     super.key,
     this.highlighted = false,
@@ -246,6 +297,7 @@ class _DayHeader extends StatelessWidget {
     required this.pending,
     required this.expanded,
     required this.onTap,
+    required this.onAdd,
   });
 
   @override
@@ -274,6 +326,18 @@ class _DayHeader extends StatelessWidget {
           ),
         ),
         if (expanded) _ExpandedTotals(day: day, targets: targets, today: today),
+        if (expanded && inEditWindow(day.day, DateTime.now()))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: onAdd,
+                icon: const Icon(Icons.add),
+                label: const Text('Add to this day'),
+              ),
+            ),
+          ),
         DayEntries(day: day, pending: pending),
         const Divider(height: 1),
       ],
